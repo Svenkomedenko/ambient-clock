@@ -1,0 +1,66 @@
+# Ambient Clock
+
+A fullscreen wallpaper slideshow with a liquid glass clock for Samsung TVs. It runs as an app module inside [TizenBrew](https://github.com/reisxd/TizenBrew), and starts on a different picture every time you open it.
+
+## Install on the TV
+
+1. Put this folder in a **public** GitHub repository named `ambient-clock`. TizenBrew loads modules through the jsDelivr CDN, which cannot read private repositories.
+2. On the TV, open TizenBrew, go to the **Module Manager** and choose to add a **GitHub** module.
+3. Enter `<your-github-username>/ambient-clock`.
+4. Go back to the TizenBrew home screen and open **Ambient Clock**.
+
+The TV needs an internet connection: TizenBrew streams the app and its pictures from jsDelivr rather than storing them on the TV.
+
+## Remote control
+
+| Key | On the wallpaper | In Settings |
+| --- | --- | --- |
+| Green | Open Settings | Close Settings |
+| Left / Right | Previous / next picture | Change the value |
+| Up / Down | Show the key hints | Move between settings |
+| Enter | Show the key hints | Switch on or off, or move the clock on the 3 x 3 map |
+| Back | Press twice to exit | Close Settings |
+
+Changes apply immediately and are kept on the TV.
+
+## Add your own pictures
+
+1. Copy `.jpg` or `.png` files into `app/images/`. Any file name works. Delete the three samples if you like.
+2. Commit and push. A GitHub Action rewrites the picture list, `app/images.js`. You can also upload pictures on the GitHub website.
+
+To update the list yourself, run `npm run images` (needs Node.js, installs nothing). If the Action cannot push, allow it under **Settings > Actions > General > Workflow permissions > Read and write**.
+
+Recommended: 1920 x 1080 JPG, under 1 MB each. Larger pictures use a lot of TV memory and do not look sharper, because TV web apps draw at 1080p. jsDelivr refuses files over 20 MB and GitHub packages over 50 MB.
+
+**New pictures not showing?** jsDelivr caches files, for hours on a branch and for days if the repository has version tags. To refresh at once, open these addresses in a browser, then restart TizenBrew:
+
+```
+https://purge.jsdelivr.net/gh/<your-github-username>/ambient-clock/app/images.js
+https://purge.jsdelivr.net/gh/<your-github-username>/ambient-clock/package.json
+```
+
+Purge a picture's own address too if you replaced it under the same name.
+
+## What it cannot do
+
+- **It is not the TV's Ambient Mode or standby screen.** Modules cannot reach those. This is an ordinary app that stays on screen while it is open.
+- **Keeping the screen on depends on the TV.** Apps need the `http://tizen.org/privilege/power` privilege to use `tizen.power.request('SCREEN', 'SCREEN_NORMAL')`, and TizenBrew 2.0.5 does not declare it. The app still tries that call, then turns off the TV's screensaver with `webapis.appcommon.setScreenSaver`, which needs no privilege. It turns the screensaver back on when you leave. The bottom of the Settings screen shows which method worked on your TV.
+- **The TV's own power timers still apply.** Turn off Auto Power Off, Sleep Timer and similar energy-saving options in the TV menu if the TV switches itself off.
+- **A clock that is always on can mark OLED panels.** Burn-in protection moves it by a few pixels every two minutes. That lowers the risk but does not remove it.
+
+## Try it on a computer
+
+```
+npm start
+```
+
+Open http://127.0.0.1:8080/app/index.html. Use the arrow keys and Enter; `G` stands in for Green and `Esc` for Back.
+
+## For developers
+
+- Everything in `app/` is plain ES5 and CSS that works in Chromium 47 (Tizen 3.0). There is no build step.
+- `backdrop-filter` needs Chromium 76, so `app/glass.js` computes the glass itself: it bends a small, blurred copy of the wallpaper on a canvas, once per picture.
+- `tools/` runs on your computer with Node.js and is never loaded by the TV.
+- All TizenBrew app modules share one origin, so saved settings use the `ambientClock.` prefix.
+
+The Figtree font is bundled under the SIL Open Font License (`app/fonts/LICENSE-Figtree.txt`).

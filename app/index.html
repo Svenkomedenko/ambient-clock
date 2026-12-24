@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ambient Clock</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="wallpaper"></div>
+
+  <div id="clock" class="pane">
+    <div class="clock-body">
+      <div class="time">
+        <div id="hm"></div>
+        <div id="side"><span id="ampm"></span><span id="sec"></span></div>
+      </div>
+      <div id="date"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="pane"><div class="toast-body"></div></div>
+
+  <div id="settings" class="pane">
+    <div class="settings-body">
+      <h1>Settings</h1>
+      <div class="list"><div class="track"><div id="focus"></div></div></div>
+      <div id="help"></div>
+    </div>
+  </div>
+
+  <script src="images.js"></script>
+  <script src="glass.js"></script>
+  <script src="main.js"></script>
+  <!-- Samsung product API (screensaver control). Served by the TV itself; last and
+       async so the app starts normally where it does not exist. -->
+  <script src="$WEBAPIS/webapis/webapis.js" async></script>
+</body>
+</html>
