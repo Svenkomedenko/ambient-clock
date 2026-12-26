@@ -15,6 +15,7 @@
   };
 
   var images = window.AMBIENT_IMAGES || [];
+  var songs = window.AMBIENT_MUSIC || [];
 
   function $(id) { return document.getElementById(id); }
 
@@ -28,6 +29,9 @@
   function empty(node) {
     while (node.firstChild) { node.removeChild(node.firstChild); }
   }
+
+  /* Encoded, so names with spaces, # or ? work. */
+  function fileUrl(folder, name) { return folder + '/' + encodeURIComponent(name); }
 
   function pad(n) { return n < 10 ? '0' + n : String(n); }
 
@@ -75,13 +79,17 @@
     shadow: true, glass: true, position: 6,
     date: true, dateFormat: 'long',
     interval: 60, shuffle: false,
+    music: true, volume: 40,
     shift: true
   };
 
   function clockOn() { return settings.clock; }
   function dateOn() { return settings.clock && settings.date; }
+  function hasSongs() { return songs.length > 0; }
+  function musicOn() { return settings.music && songs.length > 0; }
 
-  /* type: toggle | choice (options are [value, label]) | position | action */
+  /* type: toggle | choice (options are [value, label]) | position | action.
+     stops: Left and Right stop at the ends instead of wrapping around. */
   var ROWS = [
     { section: 'Clock' },
     { key: 'clock', label: 'Show clock', type: 'toggle' },
@@ -105,6 +113,11 @@
       [10, '10 seconds'], [30, '30 seconds'], [60, '1 minute'], [300, '5 minutes'],
       [900, '15 minutes'], [1800, '30 minutes'], [3600, '1 hour'], [0, 'Only at launch']] },
     { key: 'shuffle', label: 'Shuffle', type: 'toggle' },
+    { section: 'Music' },
+    { key: 'music', label: 'Background music', type: 'toggle', enabled: hasSongs },
+    { key: 'volume', label: 'Volume', type: 'choice', enabled: musicOn, stops: true, options: [
+      [10, '10%'], [20, '20%'], [30, '30%'], [40, '40%'], [50, '50%'],
+      [60, '60%'], [70, '70%'], [80, '80%'], [90, '90%'], [100, '100%']] },
     { section: 'Screen' },
     { key: 'shift', label: 'Burn-in protection', type: 'toggle', enabled: clockOn },
     { key: 'reset', label: 'Reset all settings', type: 'action' }
@@ -354,11 +367,6 @@
   var planned = -1;        /* the image after this one */
   var prepared = null;     /* ...and its loaded slide */
 
-  /* Encoded per part, so names with spaces, # or ? work. */
-  function imageUrl(index) {
-    return 'images/' + images[index].split('/').map(encodeURIComponent).join('/');
-  }
-
   /* done(slide) or done(null). TizenBrew answers a missing file with status 200
      and a text body, so failure shows up as an image decode error. */
   function loadSlide(index, done) {
@@ -377,7 +385,7 @@
     img.onload = function () { finish(img.naturalWidth > 0); };
     img.onerror = function () { finish(false); };
     timer = setTimeout(function () { finish(false); }, LOAD_TIMEOUT_MS);
-    img.src = imageUrl(index);
+    img.src = fileUrl('images', images[index]);
   }
 
   function shuffled(list) {
@@ -533,6 +541,121 @@
   }
 
   /* ------------------------------------------------------------------ *
+   * Music: songs play one after another, starting from a random one.
+   * A plain <audio> streams through TizenBrew's proxy, which cannot seek,
+   * so each song is loaded afresh rather than looped.
+   * ------------------------------------------------------------------ */
+
+  var MUSIC_FADE_MS = 1500;
+  var MUSIC_STALL_MS = 30000;
+  var audio = null;
+  var song = -1;
+  var songTimer = 0;
+  var fadeTimer = 0;
+  var songErrors = 0;       /* in a row */
+  var musicBlocked = false; /* the browser wants a key press first */
+  var leaving = false;
+  var progress = { at: 0, since: 0 };
+
+  /* Hearing is not linear: this makes the steps sound even. */
+  function targetVolume() { return Math.pow(settings.volume / 100, 1.5); }
+
+  function musicWanted() { return musicOn() && !document.hidden && !leaving; }
+
+  function fadeTo(level, ms, done) {
+    var from = audio.volume;
+    var began = Date.now();
+    clearInterval(fadeTimer);
+    fadeTimer = setInterval(function () {
+      var t = Math.min(1, (Date.now() - began) / ms);
+      audio.volume = Math.max(0, Math.min(1, from + (level - from) * t));
+      if (t === 1) {
+        clearInterval(fadeTimer);
+        if (done) { done(); }
+      }
+    }, 50);
+  }
+
+  function setBlocked(blocked) {
+    musicBlocked = blocked;
+    updateStatus();
+  }
+
+  /* play() returns nothing before Chromium 50 and a promise after it. */
+  function playAudio() {
+    var result;
+    progress = { at: -1, since: Date.now() };
+    try { result = audio.play(); } catch (e) { return; }
+    if (result && result.then) {
+      result.then(function () { setBlocked(false); }, function (e) {
+        if (e && e.name === 'NotAllowedError') { setBlocked(true); }
+      });
+    }
+  }
+
+  function playSong(index) {
+    clearTimeout(songTimer);
+    song = index % songs.length;
+    audio.src = fileUrl('music', songs[song]);
+    if (musicWanted()) { playAudio(); }
+  }
+
+  function songFailed() {
+    songErrors++;
+    updateStatus();
+    clearTimeout(songTimer);
+    /* Skip a broken song at once, but wait when none of them load. */
+    songTimer = setTimeout(function () { playSong(song + 1); },
+      songErrors < songs.length ? 1000 : RETRY_MS);
+  }
+
+  function startMusic() {
+    if (!musicWanted()) { return; }
+    if (!audio) {
+      audio = new Audio();
+      audio.volume = 0;
+      audio.addEventListener('ended', function () { playSong(song + 1); });
+      audio.addEventListener('error', songFailed);
+      audio.addEventListener('playing', function () {
+        songErrors = 0;
+        setBlocked(false);
+      });
+      playSong(Math.floor(Math.random() * songs.length));
+    } else if (audio.paused && !audio.error) {
+      playAudio();
+    }
+    fadeTo(targetVolume(), MUSIC_FADE_MS);
+  }
+
+  function stopMusic(ms) {
+    if (!audio) { return; }
+    if (ms) {
+      fadeTo(0, ms, function () { audio.pause(); });
+    } else {
+      clearInterval(fadeTimer);
+      audio.volume = 0;
+      audio.pause();
+    }
+  }
+
+  /* A dropped connection can leave a song waiting forever: move on. */
+  function watchMusic() {
+    if (!audio || !musicWanted() || audio.paused || audio.error ||
+        audio.currentTime !== progress.at) {
+      progress = { at: audio ? audio.currentTime : 0, since: Date.now() };
+    } else if (Date.now() - progress.since > MUSIC_STALL_MS) {
+      songFailed();
+    }
+  }
+
+  function musicText() {
+    if (!musicOn()) { return ''; }
+    if (songErrors) { return ' The music could not be loaded.'; }
+    if (musicBlocked) { return ' Press any key to start the music.'; }
+    return '';
+  }
+
+  /* ------------------------------------------------------------------ *
    * Toast
    * ------------------------------------------------------------------ */
 
@@ -638,7 +761,8 @@
 
   function updateStatus() {
     var n = images.length;
-    statusNode.textContent = n + (n === 1 ? ' wallpaper. ' : ' wallpapers. ') + awakeText();
+    statusNode.textContent = n + (n === 1 ? ' wallpaper. ' : ' wallpapers. ') + awakeText() +
+      musicText();
   }
 
   function isEnabled(row) { return !row.enabled || row.enabled(); }
@@ -708,7 +832,12 @@
 
   function applySetting(key) {
     save('settings', settings);
-    if (key === 'interval') {
+    if (key === 'music') {
+      if (settings.music) { startMusic(); } else { stopMusic(600); }
+      updateStatus();
+    } else if (key === 'volume') {
+      if (audio && musicWanted()) { fadeTo(targetVolume(), 200); }
+    } else if (key === 'interval') {
       if (!busy) { schedule(); }
     } else if (key === 'shuffle') {
       bag = [];
@@ -728,6 +857,7 @@
       settings[row.key] = !settings[row.key];
     } else if (row.type === 'choice') {
       i = optionIndex(row, settings[row.key]) + dir;
+      if (row.stops && (i < 0 || i >= row.options.length)) { return; }
       settings[row.key] = row.options[(i + row.options.length) % row.options.length][0];
     } else if (row.type === 'position') {
       settings.position = (settings.position + dir + 9) % 9;
@@ -742,6 +872,7 @@
     resetArmed = false;
     applySetting('interval');
     applySetting('shuffle');
+    applySetting('music');
     applySetting('clock');
   }
 
@@ -808,6 +939,8 @@
 
   /* Back to TizenBrew if we came from it, otherwise close the TV app. */
   function exitApp() {
+    leaving = true;
+    stopMusic(0);
     releaseAwake();
     function quit() {
       try { window.tizen.application.getCurrentApplication().exit(); } catch (e) { /* desktop */ }
@@ -847,6 +980,7 @@
       return;
     }
     e.preventDefault();
+    if (musicBlocked) { startMusic(); }
     if (panelOpen) { settingsKey(code); } else { wallpaperKey(code); }
   }
 
@@ -883,9 +1017,19 @@
 
     document.addEventListener('keydown', onKey);
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) { releaseAwake(); } else { keepAwake(); }
+      if (document.hidden) {
+        stopMusic(0);
+        releaseAwake();
+      } else {
+        keepAwake();
+        startMusic();
+      }
     });
-    window.addEventListener('pagehide', releaseAwake);
+    window.addEventListener('pagehide', function () {
+      leaving = true;
+      stopMusic(0);
+      releaseAwake();
+    });
     window.addEventListener('resize', function () {
       measureStage();
       backdrop = new Glass.Backdrop(shownImage, stageW, stageH);
@@ -900,6 +1044,8 @@
     setTimeout(onFonts, 2500);
     tick();
     setInterval(shiftClock, SHIFT_MS);
+    startMusic();
+    setInterval(watchMusic, 5000);
 
     if (images.length) {
       index = firstIndex();

@@ -1,16 +1,15 @@
-# Rebuilds app/images.js whenever images are added or removed, so photos can be
-# uploaded straight from the GitHub website.
-name: Update image list
+# After each push: rebuilds the picture and song lists, so files can be uploaded
+# straight from the GitHub website, then refreshes the CDN the TV loads from.
+name: Update lists and CDN
 
 on:
   push:
-    branches: ['**']
-    paths:
-      - 'app/images/**'
-      - 'tools/build-manifest.js'
+    branches: [main]
 
 permissions:
   contents: write
+
+concurrency: manifest
 
 jobs:
   manifest:
@@ -18,12 +17,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: node tools/build-manifest.js
-      - name: Commit the new list
+      - name: Commit the new lists
         run: |
-          if [ -n "$(git status --porcelain app/images.js)" ]; then
+          if [ -n "$(git status --porcelain app/images.js app/music.js)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add app/images.js
-            git commit -m "Update image list"
+            git add app/images.js app/music.js
+            git commit -m "Update picture and song lists"
             git push
           fi
+      - name: Refresh jsDelivr
+        run: node tools/purge-cdn.js

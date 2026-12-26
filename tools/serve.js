@@ -10,7 +10,7 @@ const port = Number(process.env.PORT) || 8080;
 const types = {
   '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
-  '.png': 'image/png', '.woff2': 'font/woff2'
+  '.png': 'image/png', '.mp3': 'audio/mpeg', '.woff2': 'font/woff2'
 };
 
 http.createServer((req, res) => {

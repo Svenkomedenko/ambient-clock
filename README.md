@@ -1,6 +1,6 @@
 # Ambient Clock
 
-A fullscreen wallpaper slideshow with a liquid glass clock for Samsung TVs. It runs as an app module inside [TizenBrew](https://github.com/reisxd/TizenBrew), and starts on a different picture every time you open it.
+A fullscreen wallpaper slideshow with a liquid glass clock and quiet bossa nova for Samsung TVs. It runs as an app module inside [TizenBrew](https://github.com/reisxd/TizenBrew), and starts on a different picture every time you open it.
 
 ## Install on the TV
 
@@ -26,13 +26,13 @@ Changes apply immediately and are kept on the TV.
 ## Add your own pictures
 
 1. Copy `.jpg` or `.png` files into `app/images/`. Any file name works. Delete the three samples if you like.
-2. Commit and push. A GitHub Action rewrites the picture list, `app/images.js`. You can also upload pictures on the GitHub website.
+2. Commit and push. A GitHub Action rewrites the picture list, `app/images.js`, and asks jsDelivr to refresh. You can also upload pictures on the GitHub website.
 
-To update the list yourself, run `npm run images` (needs Node.js, installs nothing). If the Action cannot push, allow it under **Settings > Actions > General > Workflow permissions > Read and write**.
+To update the list yourself, run `npm run manifest` (needs Node.js, installs nothing). If the Action cannot push, allow it under **Settings > Actions > General > Workflow permissions > Read and write**.
 
 Recommended: 1920 x 1080 JPG, under 1 MB each. Larger pictures use a lot of TV memory and do not look sharper, because TV web apps draw at 1080p. jsDelivr refuses files over 20 MB and GitHub packages over 50 MB.
 
-**New pictures not showing?** jsDelivr caches files, for hours on a branch and for days if the repository has version tags. To refresh at once, open these addresses in a browser, then restart TizenBrew:
+**New pictures not showing?** jsDelivr caches files, for hours on a branch and for days if the repository has version tags. The Action clears that cache; give it a few minutes, then restart TizenBrew. To clear it by hand, open these addresses in a browser:
 
 ```
 https://purge.jsdelivr.net/gh/<your-github-username>/ambient-clock/app/images.js
@@ -40,6 +40,12 @@ https://purge.jsdelivr.net/gh/<your-github-username>/ambient-clock/package.json
 ```
 
 Purge a picture's own address too if you replaced it under the same name.
+
+## Music
+
+Three original bossa nova pieces, about seven minutes in all, play one after another, starting from a random one. Turn them off or change the volume in Settings, under **Music**.
+
+To use your own, put `.mp3` files in `app/music/` and push, as with pictures. The repository is public, so only add music you are allowed to share.
 
 ## What it cannot do
 
@@ -62,5 +68,7 @@ Open http://127.0.0.1:8080/app/index.html. Use the arrow keys and Enter; `G` sta
 - `backdrop-filter` needs Chromium 76, so `app/glass.js` computes the glass itself: it bends a small, blurred copy of the wallpaper on a canvas, once per picture.
 - `tools/` runs on your computer with Node.js and is never loaded by the TV.
 - All TizenBrew app modules share one origin, so saved settings use the `ambientClock.` prefix.
+
+The music was composed for this app and played with samples from the MuseScore General sound font (MIT license).
 
 The Figtree font is bundled under the SIL Open Font License (`app/fonts/LICENSE-Figtree.txt`).
