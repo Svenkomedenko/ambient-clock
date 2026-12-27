@@ -219,6 +219,8 @@ body {
   user-select: text;
 }
 
+.row input[type=url] { width: 100%; }
+
 /* Arrowheads drawn with borders; the bundled font has no such glyphs. */
 .arrow {
   width: 1.2rem; height: 1.2rem;
@@ -284,3 +286,14 @@ body {
   white-space: nowrap;
 }
 .status { padding: 2.4rem 2.6rem 1rem; font-size: 2.2rem; line-height: 3.1rem; color: rgba(255, 255, 255, 0.82); }
+
+/* ---------- music and pictures ---------- */
+
+.dot.yellow { background: #ffd23e; }
+
+.phone { display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; padding: 0.6rem 2.6rem 2.2rem; }
+.phone canvas { -webkit-flex-shrink: 0; flex-shrink: 0; width: 24rem; height: 24rem; margin-right: 2.8rem; border-radius: 2rem; }
+.phone strong { display: block; font-size: 2.8rem; line-height: 3.6rem; font-weight: 600; }
+.phone p { margin-top: 0.8rem; font-size: 2.2rem; line-height: 3rem; color: rgba(255, 255, 255, 0.88); }
+.phone .phone-address { color: #fff; font-weight: 600; white-space: nowrap; }
+.message { padding: 0.8rem 2.6rem; font-size: 2.2rem; line-height: 3rem; }

@@ -1,10 +1,11 @@
 {
   "name": "ambient-clock",
-  "version": "1.1.2",
-  "description": "Fullscreen wallpaper slideshow with a liquid glass clock, quiet bossa nova and a Pomodoro timer",
+  "version": "1.2.0",
+  "description": "Fullscreen wallpaper slideshow with a liquid glass clock, quiet bossa nova, a Pomodoro timer, and your own music and pictures from your phone",
   "packageType": "app",
   "appName": "Ambient Clock",
   "appPath": "app/index.html",
+  "serviceFile": "service.js",
   "keys": [
     "ColorF0Red",
     "ColorF1Green",

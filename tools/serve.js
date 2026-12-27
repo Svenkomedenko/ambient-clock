@@ -1,9 +1,12 @@
-/* Small static server for trying the app in a desktop browser: npm start */
+/* Small static server for trying the app in a desktop browser: npm start
+   It also starts the upload service, as TizenBrew does on the TV. */
 'use strict';
 
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+
+require('../service.js');
 
 const root = path.join(__dirname, '..');
 const port = Number(process.env.PORT) || 8080;

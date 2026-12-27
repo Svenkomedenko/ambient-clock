@@ -10,15 +10,16 @@
   var NAME_LENGTH = 30;
 
   var KEY = {
-    LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 10009, RED: 403, GREEN: 404,
+    LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 10009, RED: 403, GREEN: 404, YELLOW: 405,
     /* Done and Cancel on the TV's own keyboard. */
     IME_DONE: 65376, IME_CANCEL: 65385,
-    /* Desktop stand-ins for testing: Esc = Back, R = Red, G = Green. */
-    ESC: 27, R: 82, G: 71
+    /* Desktop stand-ins for testing: Esc = Back, R = Red, G = Green, Y = Yellow. */
+    ESC: 27, R: 82, G: 71, Y: 89
   };
 
-  var images = window.AMBIENT_IMAGES || [];
-  var songs = window.AMBIENT_MUSIC || [];
+  /* What is shown and played now, as { key, name, url }. Filled by openLibrary. */
+  var images = [];
+  var songs = [];
 
   function $(id) { return document.getElementById(id); }
 
@@ -35,6 +36,28 @@
 
   /* Encoded, so names with spaces, # or ? work. */
   function fileUrl(folder, name) { return folder + '/' + encodeURIComponent(name); }
+
+  /* "bossa-1-late-terrace.mp3" becomes "Late terrace". */
+  function titleOf(file) {
+    var title = file.replace(/\.[a-z0-9]+$/i, '').replace(/^(bossa-)?\d+-/, '').replace(/[-_]+/g, ' ').trim();
+    return title.charAt(0).toUpperCase() + title.slice(1);
+  }
+
+  function builtIn(folder, names) {
+    return (names || []).map(function (name) {
+      return { key: name, name: titleOf(name), url: fileUrl(folder, name) };
+    });
+  }
+
+  function indexOfKey(list, key) {
+    var i;
+    for (i = 0; i < list.length; i++) { if (list[i].key === key) { return i; } }
+    return -1;
+  }
+
+  function sameItems(a, b) {
+    return a.length === b.length && a.every(function (item, i) { return item.key === b[i].key; });
+  }
 
   function pad(n) { return n < 10 ? '0' + n : String(n); }
 
@@ -83,6 +106,7 @@
     date: true, dateFormat: 'long',
     interval: 60, shuffle: false,
     music: true, volume: 40,
+    songSource: 'own', pictureSource: 'own',
     shift: true,
     focusName: 'Focus', focusTime: 25, restName: 'Break', restTime: 5, rounds: 4, chime: true
   };
@@ -91,6 +115,9 @@
   function dateOn() { return settings.clock && settings.date; }
   function hasSongs() { return songs.length > 0; }
   function musicOn() { return settings.music && songs.length > 0; }
+
+  function hasOwnSongs() { return Media.songs.length > 0; }
+  function hasOwnPictures() { return Media.pictures.length > 0; }
 
   function timerOn() { return timer.phase !== 'idle'; }
 
@@ -106,7 +133,8 @@
   }
 
   /* type: toggle | choice (options are [value, label]) | position | text (options
-     are suggestions) | action (asks twice) | command (runs at once).
+     are suggestions) | action (asks twice) | command (runs at once) | link (typed
+     web address). custom: a node that cannot be focused.
      stops: Left and Right stop at the ends instead of wrapping around. */
   var ROWS = [
     { section: 'Clock' },
@@ -138,7 +166,8 @@
       [60, '60%'], [70, '70%'], [80, '80%'], [90, '90%'], [100, '100%']] },
     { section: 'Screen' },
     { key: 'shift', label: 'Burn-in protection', type: 'toggle', enabled: clockOn },
-    { key: 'reset', label: 'Reset all settings', type: 'action' }
+    { label: 'Reset all settings', type: 'action', run: resetSettings,
+      confirm: 'Press Enter again to reset', help: 'Enter resets. Back closes.' }
   ];
 
   /* The Pomodoro screen, opened with the Red key. */
@@ -168,6 +197,25 @@
     { key: 'chime', label: 'Sound when time is up', type: 'toggle' }
   ];
 
+  /* The music and pictures screen, opened with the Yellow key. */
+  var phoneNode = el('div', 'phone');
+  var messageNode = el('p', 'message');
+  var MEDIA_ROWS = [
+    { custom: phoneNode },
+    { label: 'Type a web address', type: 'link' },
+    { custom: messageNode },
+    { section: 'Use' },
+    { key: 'songSource', label: 'Music', type: 'choice', enabled: hasOwnSongs, options: [
+      ['own', 'Mine'], ['all', 'Mine and built-in'], ['builtin', 'Built-in']] },
+    { key: 'pictureSource', label: 'Pictures', type: 'choice', enabled: hasOwnPictures, options: [
+      ['own', 'Mine'], ['all', 'Mine and built-in'], ['builtin', 'Built-in']] },
+    { section: 'Remove' },
+    { label: 'Remove my music', type: 'action', enabled: hasOwnSongs, run: function () { Media.clear('song'); },
+      confirm: 'Press Enter again to remove', help: 'Enter removes all of it. Back closes.' },
+    { label: 'Remove my pictures', type: 'action', enabled: hasOwnPictures, run: function () { Media.clear('picture'); },
+      confirm: 'Press Enter again to remove', help: 'Enter removes all of them. Back closes.' }
+  ];
+
   function cleanName(text) {
     return String(text).replace(/\s+/g, ' ').trim().slice(0, NAME_LENGTH);
   }
@@ -184,10 +232,10 @@
   function loadSettings() {
     var saved = load('settings') || {};
     var result = {};
-    ROWS.concat(POMODORO_ROWS).forEach(function (row) {
+    ROWS.concat(POMODORO_ROWS, MEDIA_ROWS).forEach(function (row) {
       var v = saved[row.key];
       var ok;
-      if (!row.key || row.type === 'action') { return; }
+      if (!row.key) { return; }
       if (row.type === 'toggle') {
         ok = typeof v === 'boolean';
       } else if (row.type === 'text') {
@@ -423,7 +471,8 @@
   var busy = false;
   var slideTimer = 0;
   var recoverTimer = 0;    /* separate: changing the interval must not cancel it */
-  var bad = {};            /* images that failed to load */
+  var swapTimer = 0;
+  var bad = {};            /* keys of images that failed to load */
   var bag = [];            /* shuffled images still to come */
   var past = [];           /* shown before, for Left in shuffle mode */
   var planned = -1;        /* the image after this one */
@@ -432,22 +481,25 @@
   /* done(slide) or done(null). TizenBrew answers a missing file with status 200
      and a text body, so failure shows up as an image decode error. */
   function loadSlide(index, done) {
+    var item = images[index];
     var img = new Image();
     var timer;
     function finish(ok) {
       clearTimeout(timer);
       img.onload = img.onerror = null;
       if (!ok) {
-        bad[index] = true;
+        bad[item.key] = true;
         done(null);
         return;
       }
-      done({ index: index, image: img, backdrop: new Glass.Backdrop(img, stageW, stageH) });
+      done({ item: item, image: img, backdrop: new Glass.Backdrop(img, stageW, stageH) });
     }
     img.onload = function () { finish(img.naturalWidth > 0); };
     img.onerror = function () { finish(false); };
     timer = setTimeout(function () { finish(false); }, LOAD_TIMEOUT_MS);
-    img.src = fileUrl('images', images[index]);
+    /* The glass needs to read the pixels of pictures served by service.js. */
+    if (item.cors) { img.crossOrigin = 'anonymous'; }
+    img.src = item.url;
   }
 
   function shuffled(list) {
@@ -463,10 +515,12 @@
 
   function step(from, dir) {
     var n = images.length;
+    var last = from === -1 ? n : n - 1;
     var k, i;
-    for (k = 1; k < n; k++) {
+    if (from === -1 && dir < 0) { from = n; }
+    for (k = 1; k <= last; k++) {
       i = (from + dir * k + n * k) % n;
-      if (!bad[i]) { return i; }
+      if (!bad[images[i].key]) { return i; }
     }
     return -1;
   }
@@ -476,10 +530,10 @@
     if (!settings.shuffle) { return step(current, 1); }
     while (bag.length) {
       i = bag.pop();
-      if (i !== current && !bad[i]) { return i; }
+      if (i !== current && !bad[images[i].key]) { return i; }
     }
-    bag = shuffled(images.map(function (name, k) { return k; }).filter(function (k) {
-      return k !== current && !bad[k];
+    bag = shuffled(images.map(function (item, k) { return k; }).filter(function (k) {
+      return k !== current && !bad[images[k].key];
     }));
     return bag.length ? bag.pop() : -1;
   }
@@ -487,7 +541,7 @@
   /* Windows-style start: one step past the image that was on screen last time. */
   function firstIndex() {
     var last = load('last') || {};
-    var at = images.indexOf(last.name);
+    var at = indexOfKey(images, last.name);
     var i;
     if (at === -1) { at = typeof last.index === 'number' ? last.index : -1; }
     if (at >= images.length) { at = -1; }
@@ -498,15 +552,16 @@
     return (at + 1) % images.length;
   }
 
-  function remember(index) { save('last', { index: index, name: images[index] }); }
+  function remember(index) { save('last', { index: index, name: images[index].key }); }
 
   function prepareNext() {
     var index = planNext();
+    var item = images[index];
     planned = index;
     prepared = null;
     if (index === -1) { return; }
     loadSlide(index, function (slide) {
-      if (planned !== index) { return; }
+      if (planned !== index || images[index] !== item) { return; }
       if (!slide) { prepareNext(); return; }
       /* Blur now, while nothing moves, so the crossfade itself stays smooth. */
       slide.backdrop.map('clear');
@@ -536,7 +591,7 @@
     var old = shownImage;
     var img = slide.image;
     clearTimeout(recoverTimer);
-    current = slide.index;
+    current = images.indexOf(slide.item);
     remember(current);
     shownImage = img;
     backdrop = slide.backdrop;
@@ -600,10 +655,41 @@
     var index;
     if (busy || images.length < 2) { return; }
     index = settings.shuffle && past.length ? past.pop() : step(current, -1);
-    if (index === -1 || bad[index]) { return; }
+    if (index === -1 || bad[images[index].key]) { return; }
     planned = -1;
     prepared = null;
     showIndex(index);
+  }
+
+  /* Switches to another set of pictures. Never called during a crossfade or while
+     a picture for the screen is loading, so indexes stay valid there. */
+  function useImages(list, showKey) {
+    var shown = images[current];
+    var target;
+    clearTimeout(swapTimer);
+    if (busy) {
+      swapTimer = setTimeout(function () { useImages(list, showKey); }, 300);
+      return;
+    }
+    if (sameItems(images, list)) { return; }
+    clearTimeout(recoverTimer);
+    images = list;
+    bad = {};
+    bag = [];
+    past = [];
+    planned = -1;
+    prepared = null;
+    current = shown ? indexOfKey(images, shown.key) : -1;
+    target = indexOfKey(images, showKey);
+    updateStatus();
+    if (!images.length) { return; }
+    if (target === -1 && current === -1) { target = firstIndex(); }
+    if (target !== -1 && target !== current) {
+      showIndex(target);
+    } else {
+      prepareNext();
+      schedule();
+    }
   }
 
   /* ------------------------------------------------------------------ *
@@ -614,9 +700,13 @@
 
   var MUSIC_FADE_MS = 1500;
   var MUSIC_STALL_MS = 30000;
+  var PICK_MS = 400;        /* rest on a song this long before it loads */
   var audio = null;
   var song = -1;
   var songTimer = 0;
+  var picked = 0;           /* the song chosen with Up and Down... */
+  var pickTimer = 0;        /* ...which starts after a moment */
+  var pickedAt = 0;
   var songWaiting = false;  /* the next try is already planned */
   var fadeTimer = 0;
   var songErrors = 0;       /* in a row */
@@ -627,7 +717,7 @@
   /* Hearing is not linear: this makes the steps sound even. */
   function targetVolume() { return Math.pow(settings.volume / 100, 1.5); }
 
-  function musicWanted() { return musicOn() && !document.hidden && !leaving; }
+  function musicWanted() { return ready && musicOn() && !document.hidden && !leaving; }
 
   function fadeTo(level, ms, done) {
     var from = audio.volume;
@@ -663,14 +753,17 @@
   function playSong(index) {
     clearTimeout(songTimer);
     songWaiting = false;
+    if (!songs.length) { return; }
     song = index % songs.length;
-    audio.src = fileUrl('music', songs[song]);
+    audio.src = songs[song].url;
     if (musicWanted()) { playAudio(); }
   }
 
   function songFailed() {
     songErrors++;
     updateStatus();
+    if (Date.now() - pickedAt < 15000 && !page) { toast(['This song could not be played.'], 5000); }
+    pickedAt = 0;
     clearTimeout(songTimer);
     songWaiting = true;
     /* Skip a broken song at once, but wait when none of them load. */
@@ -678,17 +771,22 @@
       songErrors < songs.length ? 1000 : RETRY_MS);
   }
 
+  function makeAudio() {
+    if (audio) { return; }
+    audio = new Audio();
+    audio.volume = 0;
+    audio.addEventListener('ended', function () { playSong(song + 1); });
+    audio.addEventListener('error', songFailed);
+    audio.addEventListener('playing', function () {
+      songErrors = 0;
+      setBlocked(false);
+    });
+  }
+
   function startMusic() {
     if (!musicWanted()) { return; }
     if (!audio) {
-      audio = new Audio();
-      audio.volume = 0;
-      audio.addEventListener('ended', function () { playSong(song + 1); });
-      audio.addEventListener('error', songFailed);
-      audio.addEventListener('playing', function () {
-        songErrors = 0;
-        setBlocked(false);
-      });
+      makeAudio();
       playSong(Math.floor(Math.random() * songs.length));
     } else if (audio.paused && !audio.error) {
       audio.volume = 0;
@@ -708,6 +806,56 @@
     }
   }
 
+  function switchSong(index) {
+    makeAudio();
+    songErrors = 0;
+    playSong(index);
+    if (musicWanted()) { fadeTo(targetVolume(), MUSIC_FADE_MS); }
+  }
+
+  /* Up and Down. The name shows at once, but only the song you stop at is loaded. */
+  function changeSong(dir) {
+    var n = songs.length;
+    var from = pickTimer ? picked : song;
+    var wasOn = settings.music;
+    if (!n) {
+      toast(['There is no music yet. Press Yellow to add some.'], 5000);
+      return;
+    }
+    if (!wasOn) {
+      settings.music = true;
+      save('settings', settings);
+      updateStatus();
+    }
+    picked = from === -1 ? 0 : (from + dir + n) % n;
+    clearTimeout(pickTimer);
+    pickTimer = setTimeout(function () {
+      pickTimer = 0;
+      if (picked === song && wasOn && !audio.paused && !songErrors) { return; }
+      pickedAt = Date.now();
+      switchSong(picked);
+    }, PICK_MS);
+    toast([['Music', songs[picked].name]], 4000);
+  }
+
+  /* Switches to another set of songs. The one playing goes on if it is still there. */
+  function useSongs(list) {
+    var playing = songs[song];
+    if (sameItems(songs, list)) { return; }
+    clearTimeout(pickTimer);
+    pickTimer = 0;
+    songs = list;
+    song = playing ? indexOfKey(songs, playing.key) : -1;
+    updateStatus();
+    if (!audio) {
+      startMusic();
+    } else if (!songs.length) {
+      stopMusic(600);
+    } else if (song === -1) {
+      switchSong(0);
+    }
+  }
+
   /* A dropped connection can leave a song waiting forever: move on. */
   function watchMusic() {
     if (!audio || songWaiting || !musicWanted() || audio.paused || audio.error ||
@@ -723,6 +871,118 @@
     if (songErrors) { return ' The music could not be loaded.'; }
     if (musicBlocked) { return ' Press any key to start the music.'; }
     return '';
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Library: the built-in music and pictures and the user's own
+   * ------------------------------------------------------------------ */
+
+  var OWN_WAIT_MS = 6000;
+  var ready = false;         /* pictures and music have started */
+  var linkBusy = false;
+  var message = '';          /* result of the last typed address */
+
+  function choose(own, others, source) {
+    if (source === 'all') { return own.concat(others); }
+    return (source === 'own' && own.length) || !others.length ? own : others;
+  }
+
+  function chosenImages() {
+    return choose(Media.pictures, builtIn('images', window.AMBIENT_IMAGES), settings.pictureSource);
+  }
+
+  function chosenSongs() {
+    return choose(Media.songs, builtIn('music', window.AMBIENT_MUSIC), settings.songSource);
+  }
+
+  function openLibrary() {
+    var index;
+    if (ready) { return; }
+    ready = true;
+    images = chosenImages();
+    songs = chosenSongs();
+    updateStatus();
+    startMusic();
+    if (images.length) {
+      index = firstIndex();
+      remember(index);
+      showIndex(index);
+    }
+  }
+
+  function countText(n, one, many) { return n ? n + ' ' + (n === 1 ? one : many) : ''; }
+
+  function newItems(list, before) {
+    return list.filter(function (item) { return indexOfKey(before, item.key) === -1; });
+  }
+
+  /* The service answered for the first time, or something was added or removed. */
+  function onMedia(oldSongs, oldPictures) {
+    var addedSongs = newItems(Media.songs, oldSongs);
+    var addedPictures = newItems(Media.pictures, oldPictures);
+    var added = addedSongs.concat(addedPictures);
+    var first = Media.changes === 1;
+    if (Media.online) { save('own', hasOwnSongs() || hasOwnPictures()); }
+    if (!ready) {
+      if (Media.online) { openLibrary(); }
+    } else {
+      useSongs(chosenSongs());
+      useImages(chosenImages(), !first && addedPictures.length ? addedPictures[0].key : '');
+      if (added.length && !first && !page) {
+        toast([['Added', added.length === 1 ? added[0].name : [
+          countText(addedPictures.length, 'picture', 'pictures'), countText(addedSongs.length, 'song', 'songs')
+        ].filter(Boolean).join(' and ')]], 5000);
+      }
+    }
+    writePhoneInfo();
+    updateStatus();
+    if (page) {
+      leaveDisabledRow();
+      renderPanel();
+    }
+  }
+
+  function writePhoneInfo() {
+    var text = el('div', 'phone-text');
+    var canvas;
+    empty(phoneNode);
+    if (Media.address) {
+      canvas = phoneNode.appendChild(el('canvas'));
+      Media.drawCode(canvas, 'http://' + Media.address, Math.round(240 * unit));
+      text.appendChild(el('strong', '', 'Scan with your phone'));
+      text.appendChild(el('p', '', 'Send music and pictures from it, or add them from a website. ' +
+        'The phone must be on the same Wi-Fi as the TV.'));
+      text.appendChild(el('p', 'phone-address', Media.address));
+    } else {
+      text.appendChild(el('strong', '', 'Add from your phone'));
+      text.appendChild(el('p', '', Media.online ? 'Connect the TV to your home network first.' :
+        (Media.failed ? 'This part has not started. Turn the TV off and on again, then open TizenBrew.' :
+          'Starting\u2026')));
+    }
+    phoneNode.appendChild(text);
+  }
+
+  function setMessage(text) {
+    message = text;
+    if (page) { renderPanel(); }
+  }
+
+  function addAddress(text) {
+    if (linkBusy) { return; }
+    linkBusy = true;
+    setMessage('Looking at the address\u2026');
+    Media.addLink(text, function (error, count) {
+      linkBusy = false;
+      setMessage(error || (count === 1 ? 'Added.' : count + ' added.'));
+    });
+  }
+
+  function ownText() {
+    var list = [countText(Media.pictures.length, 'picture', 'pictures'), countText(Media.songs.length, 'song', 'songs')]
+      .filter(Boolean).join(' and ');
+    if (Media.online && !Media.storage) { return 'This TV does not let the app store files.'; }
+    return list ? 'You have ' + list + ' on this TV. Remove single ones on your phone.' :
+      'Nothing of yours is on this TV yet.';
   }
 
   /* ------------------------------------------------------------------ *
@@ -861,6 +1121,7 @@
       if (typeof part !== 'string') {
         if (part[0] === 'Green') { span.appendChild(el('i', 'dot')); }
         if (part[0] === 'Red') { span.appendChild(el('i', 'dot red')); }
+        if (part[0] === 'Yellow') { span.appendChild(el('i', 'dot yellow')); }
         span.appendChild(el('b', '', part[0]));
         span.appendChild(document.createTextNode(part[1]));
       }
@@ -895,26 +1156,29 @@
   }
 
   function showHints() {
-    toast([['Red', 'Pomodoro'], ['Green', 'Settings'], ['Left / Right', 'Change wallpaper'], ['Back', 'Exit']], 7000);
+    toast([['Red', 'Pomodoro'], ['Green', 'Settings'], ['Yellow', 'Add your own'],
+      ['Left / Right', 'Picture'], ['Up / Down', 'Music'], ['Back', 'Exit']], 8000);
   }
 
   /* ------------------------------------------------------------------ *
-   * Panel: one glass pane that shows the Settings or the Pomodoro page
+   * Panel: one glass pane that shows the Settings, Pomodoro or media page
    * ------------------------------------------------------------------ */
 
   var panelNode = $('settings');
   var panelPane = new Glass.Pane(panelNode);
   var statusNode = el('p', 'status');
+  var ownNode = el('p', 'status');
   var PAGES = {
     settings: { title: 'Settings', rows: ROWS, footer: statusNode },
-    pomodoro: { title: 'Pomodoro', rows: POMODORO_ROWS }
+    pomodoro: { title: 'Pomodoro', rows: POMODORO_ROWS },
+    media: { title: 'Music and pictures', rows: MEDIA_ROWS, footer: ownNode }
   };
   var page = null;           /* the open page, or null */
   var focused = 0;           /* index into `items` */
   var items = [];            /* focusable rows of the open page */
   var placing = false;       /* arrows move the clock on the 3 x 3 map */
-  var resetArmed = false;
-  var typing = null;         /* { row, input } while a name is being typed */
+  var armed = false;         /* the focused action was confirmed once */
+  var typing = null;         /* { row, input } while text is being typed */
   var typingEnded = 0;
 
   function paintPanel(fadeMs) {
@@ -933,6 +1197,10 @@
       var node, i, dot;
       if (row.section) {
         track.appendChild(el('h2', index ? '' : 'first', row.section));
+        return;
+      }
+      if (row.custom) {
+        track.appendChild(row.custom);
         return;
       }
       node = el('div', 'row' + (row.type === 'position' ? ' tall' : ''));
@@ -965,6 +1233,7 @@
     var n = images.length;
     statusNode.textContent = n + (n === 1 ? ' wallpaper. ' : ' wallpapers. ') + awakeText() +
       musicText();
+    ownNode.textContent = ownText();
   }
 
   function isEnabled(row) { return !row.enabled || row.enabled(); }
@@ -973,9 +1242,10 @@
     if (placing) { return 'Arrows move the clock. Enter when done.'; }
     if (row.type === 'toggle') { return 'Enter turns this on or off. Back closes.'; }
     if (row.type === 'position') { return 'Enter to move the clock with the arrows.'; }
-    if (row.type === 'action') { return 'Enter resets. Back closes.'; }
+    if (row.type === 'action') { return row.help; }
     if (row.type === 'command') { return 'Enter selects this. Back closes.'; }
-    if (typing) { return 'Type a name, then press Done or Enter.'; }
+    if (typing) { return row.type === 'link' ? 'Type the address, then press Done or Enter.' : 'Type a name, then press Done or Enter.'; }
+    if (row.type === 'link') { return 'A song, a radio stream, a picture or a page.'; }
     if (row.type === 'text') { return 'Enter to type. Left and Right suggest names.'; }
     return 'Left and Right change this. Back closes.';
   }
@@ -1002,7 +1272,8 @@
         item.switchNode.className = 'switch' + (value ? ' on' : '');
       } else if (item.type === 'choice') {
         option = item.options[optionIndex(item, value)];
-        item.textNode.textContent = option[1] || DATE_FORMATS[option[0]](date);
+        item.textNode.textContent = item.key in SOURCES && !isEnabled(item) ? 'Built-in' :
+          option[1] || DATE_FORMATS[option[0]](date);
         if (item.swatch) { item.swatchNode.style.backgroundColor = value; }
       } else if (item.type === 'text') {
         item.textNode.textContent = value;
@@ -1012,12 +1283,14 @@
         item.mapNode.className = 'map' + (placing ? ' active' : '');
         dots = item.mapNode.children;
         for (k = 0; k < 9; k++) { dots[k].className = k === value ? 'on' : ''; }
-      } else {
-        item.labelNode.textContent = resetArmed ? 'Press Enter again to reset' : item.label;
+      } else if (item.type === 'action') {
+        item.labelNode.textContent = armed && i === focused ? item.confirm : item.label;
       }
     });
 
     $('panel-title').textContent = page.title;
+    messageNode.textContent = message;
+    messageNode.style.display = message ? '' : 'none';
     writePanelNote();
     row = items[focused];
     focusNode.style.height = row.node.offsetHeight + 'px';
@@ -1034,13 +1307,13 @@
     hideToast();
     lastBack = 0;
     page = target;
-    PAGES.settings.track.className = 'track hidden';
-    PAGES.pomodoro.track.className = 'track hidden';
+    Object.keys(PAGES).forEach(function (name) { PAGES[name].track.className = 'track hidden'; });
+    if (!linkBusy) { message = ''; }
     page.track.className = 'track';
     items = page.items;
     focused = 0;
     placing = false;
-    resetArmed = false;
+    armed = false;
     paintPanel(0);
     renderPanel();
     panelNode.className = 'pane on';
@@ -1055,6 +1328,7 @@
     layoutClock();
   }
 
+  var SOURCES = { songSource: 1, pictureSource: 1 };
   var POMODORO_KEYS = { focusName: 1, focusTime: 1, restName: 1, restTime: 1, rounds: 1, chime: 1 };
 
   /* Names typed before come first, because typing with a remote is slow. */
@@ -1079,12 +1353,19 @@
   function startTyping(row) {
     var input = el('input');
     var current = settings[row.key];
-    input.type = 'text';
-    input.maxLength = NAME_LENGTH;
-    /* A suggestion is replaced, a name of your own can be corrected. */
-    input.value = row.options.indexOf(current) === -1 ? current : '';
-    input.placeholder = current;
+    if (row.type === 'link') {
+      input.type = 'url';
+      input.maxLength = 1000;
+      input.placeholder = 'https://';
+    } else {
+      input.type = 'text';
+      input.maxLength = NAME_LENGTH;
+      /* A suggestion is replaced, a name of your own can be corrected. */
+      input.value = row.options.indexOf(current) === -1 ? current : '';
+      input.placeholder = current;
+    }
     row.valueNode.style.display = 'none';
+    if (row.type === 'link') { row.labelNode.style.display = 'none'; }
     row.node.appendChild(input);
     typing = { row: row, input: input };
     input.addEventListener('blur', finishTyping);
@@ -1092,15 +1373,17 @@
     renderPanel();
   }
 
-  /* However the keyboard was closed, what was typed is kept. Empty changes nothing. */
+  /* However the keyboard was closed, a typed name is kept. Empty changes nothing.
+     An address is only used when it was not cancelled. */
   function finishTyping() {
-    var row, name;
+    var row, name, address;
     if (!typing) { return; }
     row = typing.row;
-    name = cleanName(typing.input.value);
+    name = row.type === 'link' ? '' : cleanName(typing.input.value);
+    address = row.type === 'link' && !typing.cancelled ? typing.input.value.trim() : '';
     typing.input.removeEventListener('blur', finishTyping);
     row.node.removeChild(typing.input);
-    row.valueNode.style.display = '';
+    row.valueNode.style.display = row.labelNode.style.display = '';
     typing = null;
     typingEnded = Date.now();
     /* Browsers scroll a text field into view, even here: undo that. */
@@ -1112,7 +1395,12 @@
     }
     /* The keyboard may have resized the page while it was open. */
     if (window.innerWidth !== stageW || window.innerHeight !== stageH) { onResize(); }
-    applySetting(row.key);
+    if (row.type === 'link') {
+      renderPanel();
+      if (address) { addAddress(address); }
+    } else {
+      applySetting(row.key);
+    }
   }
 
   function typingKey(e, code) {
@@ -1120,6 +1408,7 @@
       return;
     }
     e.preventDefault();
+    typing.cancelled = [KEY.BACK, KEY.ESC, KEY.IME_CANCEL].indexOf(code) !== -1;
     finishTyping();
     if (code === KEY.UP) { moveFocus(-1); }
     if (code === KEY.DOWN) { moveFocus(1); }
@@ -1138,6 +1427,10 @@
       bag = [];
       past = [];
       if (!busy) { prepareNext(); }
+    } else if (key === 'songSource') {
+      useSongs(chosenSongs());
+    } else if (key === 'pictureSource') {
+      useImages(chosenImages());
     } else if (key in POMODORO_KEYS) {
       writeTimer();
     } else {
@@ -1171,9 +1464,10 @@
   function resetSettings() {
     Object.keys(DEFAULTS).forEach(function (key) { settings[key] = DEFAULTS[key]; });
     save('names', {});
-    resetArmed = false;
     applySetting('interval');
     applySetting('shuffle');
+    applySetting('songSource');
+    applySetting('pictureSource');
     applySetting('music');
     applySetting('clock');
   }
@@ -1182,8 +1476,22 @@
     var i = focused + dir;
     while (i >= 0 && i < items.length && !isEnabled(items[i])) { i += dir; }
     if (i >= 0 && i < items.length) { focused = i; }
-    resetArmed = false;
+    armed = false;
     renderPanel();
+  }
+
+  /* The focused row may be switched off, for example when there is nothing left to
+     remove: go to the nearest row that works. The first one always does. */
+  function leaveDisabledRow() {
+    var i = focused;
+    if (isEnabled(items[i])) { return; }
+    while (i < items.length && !isEnabled(items[i])) { i++; }
+    if (i === items.length) {
+      i = focused;
+      while (i > 0 && !isEnabled(items[i])) { i--; }
+    }
+    focused = i;
+    armed = false;
   }
 
   function placeClock(code) {
@@ -1197,9 +1505,15 @@
     applySetting('position');
   }
 
+  function pageFor(code) {
+    if (code === KEY.GREEN) { return PAGES.settings; }
+    if (code === KEY.RED) { return PAGES.pomodoro; }
+    return code === KEY.YELLOW ? PAGES.media : null;
+  }
+
   function panelKey(code) {
     var row = items[focused];
-    var target = code === KEY.GREEN ? PAGES.settings : (code === KEY.RED ? PAGES.pomodoro : null);
+    var target = pageFor(code);
     if (target) {
       if (target === page) { closePanel(); } else { openPanel(target); }
     } else if (placing) {
@@ -1223,16 +1537,18 @@
       if (row.type === 'position') {
         placing = true;
         renderPanel();
-      } else if (row.type === 'text') {
+      } else if (row.type === 'text' || row.type === 'link') {
         startTyping(row);
       } else if (row.type === 'command') {
         row.run();
       } else if (row.type !== 'action') {
         changeValue(row, 1);
-      } else if (resetArmed) {
-        resetSettings();
+      } else if (armed) {
+        armed = false;
+        row.run();
+        renderPanel();
       } else {
-        resetArmed = true;
+        armed = true;
         renderPanel();
       }
     }
@@ -1261,10 +1577,12 @@
   }
 
   function wallpaperKey(code) {
-    if (code === KEY.GREEN) {
-      openPanel(PAGES.settings);
-    } else if (code === KEY.RED) {
-      openPanel(PAGES.pomodoro);
+    if (pageFor(code)) {
+      openPanel(pageFor(code));
+    } else if (code === KEY.UP) {
+      changeSong(-1);
+    } else if (code === KEY.DOWN) {
+      changeSong(1);
     } else if (code === KEY.LEFT) {
       goPrevious();
     } else if (code === KEY.RIGHT) {
@@ -1295,7 +1613,8 @@
     if (code === KEY.ESC) { code = KEY.BACK; }
     if (code === KEY.R) { code = KEY.RED; }
     if (code === KEY.G) { code = KEY.GREEN; }
-    if ([KEY.LEFT, KEY.UP, KEY.RIGHT, KEY.DOWN, KEY.ENTER, KEY.BACK, KEY.RED, KEY.GREEN].indexOf(code) === -1) {
+    if (code === KEY.Y) { code = KEY.YELLOW; }
+    if (!arrow && code !== KEY.ENTER && code !== KEY.BACK && !pageFor(code)) {
       return;
     }
     e.preventDefault();
@@ -1307,7 +1626,7 @@
 
   /* TizenBrew registers the keys in package.json; this covers other launchers. */
   function registerKeys() {
-    ['ColorF0Red', 'ColorF1Green'].forEach(function (name) {
+    ['ColorF0Red', 'ColorF1Green', 'ColorF2Yellow'].forEach(function (name) {
       try { window.tizen.tvinputdevice.registerKey(name); } catch (e) { /* not a TV */ }
     });
   }
@@ -1335,17 +1654,17 @@
     measureStage();
     backdrop = new Glass.Backdrop(shownImage, stageW, stageH);
     if (prepared) { prepared.backdrop = new Glass.Backdrop(prepared.image, stageW, stageH); }
+    writePhoneInfo();
     layoutClock();
     if (toastOn) { placeToast(); }
     if (page) { paintPanel(0); renderPanel(); }
   }
 
   function start() {
-    var index;
     measureStage();
     backdrop = new Glass.Backdrop(null, stageW, stageH);
-    buildPage(PAGES.settings);
-    buildPage(PAGES.pomodoro);
+    Object.keys(PAGES).forEach(function (name) { buildPage(PAGES[name]); });
+    writePhoneInfo();
     timer.restore(load('timer'), Date.now());
     registerKeys();
     keepAwake();
@@ -1376,14 +1695,11 @@
     setTimeout(function () { if (!fontsReady) { onFonts(); } }, 2500);
     tick();
     setInterval(shiftClock, SHIFT_MS);
-    startMusic();
     setInterval(watchMusic, 5000);
 
-    if (images.length) {
-      index = firstIndex();
-      remember(index);
-      showIndex(index);
-    }
+    /* Someone who added their own things should not see the samples flash by first. */
+    if (load('own')) { setTimeout(openLibrary, OWN_WAIT_MS); } else { openLibrary(); }
+    Media.start(onMedia);
   }
 
   start();

@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ambient Clock</title>
+<!-- Shown on the phone. service.js serves it from the TV, so it must stay one file. -->
+<style>
+* { box-sizing: border-box; margin: 0; }
+body {
+  min-height: 100vh;
+  padding: 28px 18px 48px;
+  background: #14182c linear-gradient(160deg, #26305c, #14182c 55%, #3a2440) fixed;
+  color: #fff;
+  font: 500 17px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 560px; margin: 0 auto; }
+h1 { font-size: 30px; line-height: 1.2; }
+h2 { margin-bottom: 10px; font-size: 20px; }
+p { color: rgba(255, 255, 255, .8); }
+.intro { margin: 6px 0 22px; }
+section {
+  margin-bottom: 16px;
+  padding: 18px;
+  border: 1px solid rgba(255, 255, 255, .22);
+  border-radius: 26px;
+  background: rgba(255, 255, 255, .1);
+}
+.button, button {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  padding: 12px 18px;
+  border: 0;
+  border-radius: 26px;
+  background: #fff;
+  color: #14182c;
+  font: inherit;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+}
+.button input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.button:focus-within, button:focus-visible, input:focus-visible { outline: 3px solid #ffd166; outline-offset: 2px; }
+.hint { margin-top: 10px; font-size: 15px; }
+#address {
+  width: 100%;
+  min-height: 52px;
+  margin-bottom: 10px;
+  padding: 12px 18px;
+  border: 1px solid rgba(255, 255, 255, .5);
+  border-radius: 26px;
+  background: rgba(0, 0, 0, .25);
+  color: #fff;
+  font: inherit;
+}
+#address::placeholder { color: rgba(255, 255, 255, .7); }
+#work { position: -webkit-sticky; position: sticky; top: 10px; z-index: 2; display: none; background: #2b3358; }
+#work.on { display: block; }
+#text { overflow-wrap: anywhere; color: #fff; }
+#text.error { color: #ffc2b5; }
+.bar { height: 8px; margin-top: 10px; border-radius: 4px; background: rgba(255, 255, 255, .25); overflow: hidden; }
+.bar div { width: 0; height: 100%; background: #35c759; }
+ul { margin-top: 14px; padding: 0; list-style: none; }
+li { display: flex; align-items: center; min-height: 56px; border-top: 1px solid rgba(255, 255, 255, .16); }
+li img { flex: none; width: 64px; height: 36px; margin-right: 12px; border-radius: 6px; object-fit: cover; }
+li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+li button { flex: none; width: auto; min-height: 44px; margin-left: 10px; padding: 8px 14px; background: rgba(255, 255, 255, .16); color: #fff; font-size: 15px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Ambient Clock</h1>
+  <p class="intro">Add music and pictures to your TV. Keep the app open on the TV.</p>
+
+  <section id="work" role="status"><p id="text"></p><div class="bar"><div id="fill"></div></div></section>
+
+  <section>
+    <h2>Pictures</h2>
+    <label class="button">Choose pictures<input id="pictures" type="file" accept="image/*" multiple></label>
+    <p class="hint">Landscape pictures fill the screen best. Others are cropped.</p>
+    <ul id="picture-list"></ul>
+  </section>
+
+  <section>
+    <h2>Music</h2>
+    <label class="button">Choose music<input id="songs" type="file" accept="audio/*,.mp3,.m4a,.aac,.ogg,.wav,.flac" multiple></label>
+    <p class="hint">MP3 and M4A files work best.</p>
+    <ul id="song-list"></ul>
+  </section>
+
+  <section>
+    <h2>From a website</h2>
+    <form id="form">
+      <input id="address" type="url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="https://" aria-label="Web address">
+      <button>Add</button>
+    </form>
+    <p class="hint">The address of an MP3, a radio stream or a picture, or of a page that links to them. YouTube and Spotify do not allow this.</p>
+  </section>
+</main>
+
+<script>
+(function () {
+  'use strict';
+  var base = '/' + location.pathname.split('/')[1] + '/';
+  var queue = [];
+  var busy = false;
+  var done = 0;
+  var failed = [];
+  var limits = { song: 60 * 1024 * 1024, picture: 15 * 1024 * 1024 };
+
+  function $(id) { return document.getElementById(id); }
+
+  function show(text, isError, part) {
+    $('work').className = 'on';
+    $('text').textContent = text;
+    $('text').className = isError ? 'error' : '';
+    $('fill').parentNode.style.display = part === undefined ? 'none' : '';
+    $('fill').style.width = (part || 0) * 100 + '%';
+  }
+
+  function request(method, path, body, progress, finish) {
+    var xhr = new XMLHttpRequest();
+    xhr.open(method, base + path);
+    if (progress) { xhr.upload.onprogress = function (e) { if (e.lengthComputable) { progress(e.loaded / e.total); } }; }
+    xhr.onload = function () {
+      var result;
+      try { result = JSON.parse(xhr.responseText); } catch (e) { result = { error: 'The TV did not answer properly.' }; }
+      finish(result);
+    };
+    xhr.onerror = function () { finish({ error: 'The TV did not answer. Check that the phone is on the same Wi-Fi.' }); };
+    xhr.send(body);
+  }
+
+  function fill(list, items, pictures) {
+    list.textContent = '';
+    items.forEach(function (item) {
+      var row = document.createElement('li');
+      var name = document.createElement('span');
+      var remove = document.createElement('button');
+      var img;
+      if (pictures) {
+        img = document.createElement('img');
+        img.alt = '';
+        img.loading = 'lazy';
+        img.src = item.link || base + 'picture/' + item.id + '.' + item.ext;
+        row.appendChild(img);
+      }
+      name.textContent = item.name;
+      remove.type = 'button';
+      remove.textContent = 'Remove';
+      remove.setAttribute('aria-label', 'Remove ' + item.name);
+      remove.onclick = function () {
+        remove.disabled = true;
+        request('POST', 'remove?id=' + item.id, null, null, refresh);
+      };
+      row.appendChild(name);
+      row.appendChild(remove);
+      list.appendChild(row);
+    });
+  }
+
+  function refresh() {
+    request('GET', 'list', null, null, function (r) {
+      if (r.error) { show(r.error, true); return; }
+      limits = r.max;
+      fill($('picture-list'), r.pictures, true);
+      fill($('song-list'), r.songs, false);
+    });
+  }
+
+  /* 1920 x 1080 is all a TV app can show. This also turns photos upright. */
+  function shrink(file, ready) {
+    var img = new Image();
+    var address = URL.createObjectURL(file);
+    img.onload = function () {
+      var w = img.naturalWidth, h = img.naturalHeight;
+      var cw = Math.min(w, h * 16 / 9), ch = cw * 9 / 16;
+      var canvas = document.createElement('canvas');
+      canvas.width = Math.round(Math.min(1920, cw));
+      canvas.height = Math.round(canvas.width * 9 / 16);
+      canvas.getContext('2d').drawImage(img, (w - cw) / 2, (h - ch) / 2, cw, ch, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(address);
+      canvas.toBlob(ready, 'image/jpeg', 0.88);
+    };
+    img.onerror = function () { URL.revokeObjectURL(address); ready(null); };
+    img.src = address;
+  }
+
+  function next() {
+    var job = queue.shift();
+    var label;
+    if (!job) {
+      busy = false;
+      if (failed.length) {
+        show((done ? done + ' added. ' : '') + failed.join(' '), true);
+      } else {
+        show(done === 1 ? 'Added to the TV.' : done + ' added to the TV.');
+      }
+      refresh();
+      return;
+    }
+    busy = true;
+    label = 'Sending ' + job.file.name + (queue.length ? ', ' + queue.length + ' more to go' : '');
+    show(label, false, 0);
+
+    function send(body) {
+      if (!body) { failed.push(job.file.name + ': this phone cannot read the picture.'); next(); return; }
+      if (body.size > limits[job.kind]) {
+        failed.push(job.file.name + ': larger than ' + limits[job.kind] / 1048576 + ' MB.');
+        next();
+        return;
+      }
+      request('POST', 'upload?kind=' + job.kind + '&name=' + encodeURIComponent(job.file.name.replace(/\.[^.]+$/, '')), body,
+        function (part) { show(label, false, part); },
+        function (r) {
+          if (r.error) { failed.push(job.file.name + ': ' + r.error); } else { done++; }
+          next();
+        });
+    }
+    if (job.kind === 'picture') { shrink(job.file, send); } else { send(job.file); }
+  }
+
+  function choose(kind) {
+    return function () {
+      Array.prototype.forEach.call(this.files, function (file) { queue.push({ kind: kind, file: file }); });
+      this.value = '';
+      if (!busy && queue.length) { done = 0; failed = []; next(); }
+    };
+  }
+
+  $('pictures').onchange = choose('picture');
+  $('songs').onchange = choose('song');
+  $('form').onsubmit = function (e) {
+    e.preventDefault();
+    if (busy || !$('address').value.trim()) { return; }
+    busy = true;
+    show('Looking at the address…');
+    request('POST', 'link', $('address').value, null, function (r) {
+      busy = false;
+      if (r.error) { show(r.error, true); } else { $('address').value = ''; show(r.added === 1 ? 'Added to the TV.' : r.added + ' added to the TV.'); }
+      refresh();
+      if (queue.length) { done = 0; failed = []; next(); }
+    });
+  };
+  /* The address field may hold text the browser calls invalid, such as one without https:// */
+  $('form').noValidate = true;
+  refresh();
+}());
+</script>
+</body>
+</html>
