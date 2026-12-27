@@ -7,11 +7,14 @@
   var RETRY_MS = 60000;
   var EXIT_WINDOW_MS = 3000;
   var SHIFT_MS = 120000;
+  var NAME_LENGTH = 30;
 
   var KEY = {
-    LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 10009, GREEN: 404,
-    /* Desktop stand-ins for testing: Esc = Back, G = Green. */
-    ESC: 27, G: 71
+    LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 10009, RED: 403, GREEN: 404,
+    /* Done and Cancel on the TV's own keyboard. */
+    IME_DONE: 65376, IME_CANCEL: 65385,
+    /* Desktop stand-ins for testing: Esc = Back, R = Red, G = Green. */
+    ESC: 27, R: 82, G: 71
   };
 
   var images = window.AMBIENT_IMAGES || [];
@@ -80,7 +83,8 @@
     date: true, dateFormat: 'long',
     interval: 60, shuffle: false,
     music: true, volume: 40,
-    shift: true
+    shift: true,
+    focusName: 'Focus', focusTime: 25, restName: 'Break', restTime: 5, rounds: 4, chime: true
   };
 
   function clockOn() { return settings.clock; }
@@ -88,7 +92,21 @@
   function hasSongs() { return songs.length > 0; }
   function musicOn() { return settings.music && songs.length > 0; }
 
-  /* type: toggle | choice (options are [value, label]) | position | action.
+  function timerOn() { return timer.phase !== 'idle'; }
+
+  function duration(minutes) {
+    var h = Math.floor(minutes / 60);
+    var m = minutes % 60;
+    if (!h) { return m + (m === 1 ? ' minute' : ' minutes'); }
+    return h + (m ? ' h ' + m + ' min' : (h === 1 ? ' hour' : ' hours'));
+  }
+
+  function minutes(list) {
+    return list.map(function (m) { return [m, duration(m)]; });
+  }
+
+  /* type: toggle | choice (options are [value, label]) | position | text (options
+     are suggestions) | action (asks twice) | command (runs at once).
      stops: Left and Right stop at the ends instead of wrapping around. */
   var ROWS = [
     { section: 'Clock' },
@@ -123,6 +141,37 @@
     { key: 'reset', label: 'Reset all settings', type: 'action' }
   ];
 
+  /* The Pomodoro screen, opened with the Red key. */
+  var POMODORO_ROWS = [
+    { label: 'Start', type: 'command', run: timerMainAction, title: function () {
+      return !timerOn() ? 'Start' : (timer.paused ? 'Resume' : 'Pause');
+    } },
+    { label: 'Skip', type: 'command', run: timerSkip, enabled: timerOn, title: function () {
+      if (timer.phase === 'focus') { return 'Skip to the break'; }
+      if (!timerOn()) { return 'Skip'; }
+      return timer.round >= settings.rounds ? 'Finish now' : 'Skip the break';
+    } },
+    { label: 'Stop', type: 'command', run: timerStop, enabled: timerOn },
+    { section: 'Focus' },
+    { key: 'focusName', label: 'Name', type: 'text', options: ['Focus', 'Work', 'Study', 'Reading',
+      'Writing', 'Coding', 'Exercise', 'Cleaning', 'Cooking'] },
+    { key: 'focusTime', label: 'Time', type: 'choice', stops: true, options: minutes(
+      [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 60, 75, 90, 120]) },
+    { section: 'Break' },
+    { key: 'restName', label: 'Name', type: 'text', options: ['Break', 'Coffee', 'Walk', 'Stretch',
+      'Snack', 'Music', 'Rest'] },
+    { key: 'restTime', label: 'Time', type: 'choice', stops: true, options: minutes(
+      [1, 2, 3, 5, 10, 15, 20, 30, 45, 60]) },
+    { section: 'Timer' },
+    { key: 'rounds', label: 'Rounds', type: 'choice', stops: true, options: [
+      [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6'], [7, '7'], [8, '8']] },
+    { key: 'chime', label: 'Sound when time is up', type: 'toggle' }
+  ];
+
+  function cleanName(text) {
+    return String(text).replace(/\s+/g, ' ').trim().slice(0, NAME_LENGTH);
+  }
+
   function optionIndex(row, value) {
     var i;
     for (i = 0; i < row.options.length; i++) {
@@ -135,12 +184,15 @@
   function loadSettings() {
     var saved = load('settings') || {};
     var result = {};
-    ROWS.forEach(function (row) {
+    ROWS.concat(POMODORO_ROWS).forEach(function (row) {
       var v = saved[row.key];
       var ok;
       if (!row.key || row.type === 'action') { return; }
       if (row.type === 'toggle') {
         ok = typeof v === 'boolean';
+      } else if (row.type === 'text') {
+        ok = typeof v === 'string' && cleanName(v) !== '';
+        if (ok) { v = cleanName(v); }
       } else if (row.type === 'choice') {
         ok = optionIndex(row, v) !== -1;
       } else {
@@ -265,7 +317,7 @@
     ctx.font = '500 100px ' + window.getComputedStyle(document.body).fontFamily;
     for (i = 0; i < 10; i++) { widest = Math.max(widest, ctx.measureText(String(i)).width); }
     sheet.id = 'digit-width';
-    sheet.textContent = '#hm b, #sec b { width: ' + (widest * 0.0094).toFixed(3) + 'em; }';
+    sheet.textContent = '#hm b, #sec b, #count b { width: ' + (widest * 0.0094).toFixed(3) + 'em; }';
   }
 
   function writeClock() {
@@ -291,6 +343,8 @@
 
   function tick() {
     if (settings.clock) { writeClock(); }
+    timer.update(Date.now());
+    writeTimer();
     setTimeout(tick, 1000 - (Date.now() % 1000) + 15);
   }
 
@@ -302,7 +356,13 @@
     };
   }
 
+  /* Places the clock, then the timer on whatever side the clock leaves free. */
   function layoutClock() {
+    placeClockPane();
+    placeTimer();
+  }
+
+  function placeClockPane() {
     var col = settings.position % 3;
     var row = Math.floor(settings.position / 3);
     var left = 96 * unit;
@@ -321,7 +381,7 @@
     if (!settings.clock) { return; }
 
     /* While Settings is open the clock previews in the free part of the screen. */
-    if (panelOpen) { right = settingsNode.offsetLeft - 48 * unit; }
+    if (page) { right = panelNode.offsetLeft - 48 * unit; }
 
     clockNode.style.color = settings.color;
     clockBody.style.fontSize = size + 'px';
@@ -348,7 +408,7 @@
 
   function shiftClock() {
     shiftStep = (shiftStep + 1) % SHIFTS.length;
-    if (settings.shift && settings.clock) { layoutClock(); }
+    if (settings.shift) { layoutClock(); }
   }
 
   /* ------------------------------------------------------------------ *
@@ -482,7 +542,8 @@
     img.style.transition = 'opacity ' + FADE_MS + 'ms ease-in-out';
     img.style.opacity = 1;
     paintClock(FADE_MS);
-    if (panelOpen) { paintSettings(FADE_MS); }
+    if (page) { paintPanel(FADE_MS); }
+    if (timerShown()) { paintTimer(FADE_MS); }
     if (toastOn) { paintToast(FADE_MS); }
     setTimeout(function () {
       if (old && old.parentNode) { old.parentNode.removeChild(old); }
@@ -656,6 +717,117 @@
   }
 
   /* ------------------------------------------------------------------ *
+   * Pomodoro timer
+   * ------------------------------------------------------------------ */
+
+  var timerNode = $('timer');
+  var timerPane = new Glass.Pane(timerNode);
+  var timerText = '';
+  var timer = new Pomodoro.Timer({
+    plan: function () {
+      return { focus: settings.focusTime, rest: settings.restTime, rounds: settings.rounds };
+    },
+    save: function (state) { save('timer', state); },
+    ended: timerEnded
+  });
+
+  /* An open panel shows the time in its title instead. */
+  function timerShown() { return timerOn() && !page && fontsReady; }
+
+  function timerName() { return timer.phase === 'rest' ? settings.restName : settings.focusName; }
+
+  function timerCount() {
+    var left = timer.secondsLeft(Date.now());
+    return pad(Math.floor(left / 60)) + ':' + pad(left % 60);
+  }
+
+  function writeTimer() {
+    var count = timerOn() ? timerCount() : '';
+    var round = 'Round ' + timer.round + ' of ' + Math.max(timer.round, settings.rounds);
+    var text = [timer.phase, count, round, timer.paused, timerName()].join('|');
+    if (page === PAGES.pomodoro) { writePanelNote(); }
+    if (text === timerText) { return; }
+    timerText = text;
+    if (!timerOn()) { return; }
+    $('timer-name').textContent = timerName();
+    $('timer-round').textContent = timer.paused ? 'Paused' : round;
+    $('count').innerHTML = digits(count);
+    $('bar-fill').style.width =
+      Math.min(100, 100 - timer.secondsLeft(Date.now()) * 100000 / timer.length) + '%';
+  }
+
+  function paintTimer(fadeMs) {
+    timerPane.paint(backdrop, rectOf(timerNode), {
+      kind: 'clear', light: false, maxLuma: 100, lift: 0.07, radius: 44 * unit,
+      bezel: 34 * unit, bend: 90 * unit, line: 2 * unit, budget: 40000
+    }, fadeMs);
+  }
+
+  function placeTimer() {
+    var shift = settings.shift ? SHIFTS[shiftStep] : SHIFTS[0];
+    var col = settings.clock ? settings.position % 3 : 0;
+    var row = settings.clock ? Math.floor(settings.position / 3) : 2;
+    var x, y;
+    timerNode.className = 'pane' + (timer.phase === 'rest' ? ' rest' : '') + (timer.paused ? ' paused' : '') +
+      (timerShown() ? ' on' : '');
+    if (!timerShown()) { return; }
+    writeTimer();
+    x = col === 2 ? 96 * unit : stageW - 96 * unit - timerNode.offsetWidth;
+    y = row === 0 ? stageH - 60 * unit - timerNode.offsetHeight : 60 * unit;
+    /* The largest clock in the middle reaches the timer: move closer to the edge. */
+    if (settings.clock && row === 1 && y + shift[1] * unit + timerNode.offsetHeight + 24 * unit > $('clock').offsetTop) {
+      y = 28 * unit;
+    }
+    timerNode.style.left = Math.round(x + shift[0] * unit) + 'px';
+    timerNode.style.top = Math.round(y + shift[1] * unit) + 'px';
+    paintTimer(0);
+  }
+
+  function timerChanged() {
+    timerText = '';
+    writeTimer();
+    placeTimer();
+    if (page) { renderPanel(); }
+  }
+
+  /* The first row: Start, Pause or Resume. */
+  function timerMainAction() {
+    if (settings.chime) { Pomodoro.prepareChime(); }
+    if (timerOn()) {
+      timer.togglePause(Date.now());
+      timerChanged();
+    } else {
+      timer.start(Date.now());
+      timerChanged();
+      closePanel();
+    }
+  }
+
+  function timerSkip() {
+    timer.skip(Date.now());
+    if (!timerOn()) { focused = 0; }
+    timerChanged();
+  }
+
+  function timerStop() {
+    timer.stop();
+    focused = 0;
+    timerChanged();
+  }
+
+  function timerEnded(next) {
+    if (settings.chime) { Pomodoro.chime(next); }
+    if (page === PAGES.pomodoro && !timerOn() && !isEnabled(items[focused])) { focused = 0; }
+    timerChanged();
+    if (page) { return; }
+    if (next === 'idle') {
+      toast(['All rounds are done. Well done!'], 12000);
+    } else {
+      toast([[timerName(), duration(next === 'rest' ? settings.restTime : settings.focusTime)]], 12000);
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
    * Toast
    * ------------------------------------------------------------------ */
 
@@ -674,20 +846,28 @@
   /* parts: strings or [key name, meaning] pairs */
   function toast(parts, ms) {
     var body = toastNode.querySelector('.toast-body');
-    var clockLow = settings.clock && settings.position > 5;
+    var top = settings.clock && settings.position > 5;
+    var y;
     empty(body);
     parts.forEach(function (part) {
       var span = el('span', '', typeof part === 'string' ? part : '');
       if (typeof part !== 'string') {
         if (part[0] === 'Green') { span.appendChild(el('i', 'dot')); }
+        if (part[0] === 'Red') { span.appendChild(el('i', 'dot red')); }
         span.appendChild(el('b', '', part[0]));
         span.appendChild(document.createTextNode(part[1]));
       }
       body.appendChild(span);
     });
     toastNode.style.left = Math.round((stageW - toastNode.offsetWidth) / 2) + 'px';
-    toastNode.style.top = Math.round(clockLow ? 60 * unit :
-      stageH - 60 * unit - toastNode.offsetHeight) + 'px';
+    y = top ? 60 * unit : stageH - 60 * unit - toastNode.offsetHeight;
+    /* The timer may be in the way on the same edge: sit one step further in. */
+    if (timerShown() && (timerNode.offsetTop < stageH / 2) === top &&
+        toastNode.offsetLeft < timerNode.offsetLeft + timerNode.offsetWidth + 28 * unit &&
+        toastNode.offsetLeft + toastNode.offsetWidth + 28 * unit > timerNode.offsetLeft) {
+      y += (top ? 1 : -1) * (timerNode.offsetHeight + 28 * unit);
+    }
+    toastNode.style.top = Math.round(y) + 'px';
     paintToast(0);
     toastOn = true;
     toastNode.className = 'pane on';
@@ -702,48 +882,56 @@
   }
 
   function showHints() {
-    toast([['Green', 'Settings'], ['Left / Right', 'Change wallpaper'], ['Back', 'Exit']], 7000);
+    toast([['Red', 'Pomodoro'], ['Green', 'Settings'], ['Left / Right', 'Change wallpaper'], ['Back', 'Exit']], 7000);
   }
 
   /* ------------------------------------------------------------------ *
-   * Settings screen
+   * Panel: one glass pane that shows the Settings or the Pomodoro page
    * ------------------------------------------------------------------ */
 
-  var settingsNode = $('settings');
-  var settingsPane = new Glass.Pane(settingsNode);
-  var track = settingsNode.querySelector('.track');
-  var focusNode = $('focus');
+  var panelNode = $('settings');
+  var panelPane = new Glass.Pane(panelNode);
   var statusNode = el('p', 'status');
-  var panelOpen = false;
+  var PAGES = {
+    settings: { title: 'Settings', rows: ROWS, footer: statusNode },
+    pomodoro: { title: 'Pomodoro', rows: POMODORO_ROWS }
+  };
+  var page = null;           /* the open page, or null */
   var focused = 0;           /* index into `items` */
-  var items = [];            /* focusable rows */
+  var items = [];            /* focusable rows of the open page */
   var placing = false;       /* arrows move the clock on the 3 x 3 map */
   var resetArmed = false;
+  var typing = null;         /* { row, input } while a name is being typed */
+  var typingEnded = 0;
 
-  function paintSettings(fadeMs) {
-    settingsPane.paint(backdrop, rectOf(settingsNode), {
+  function paintPanel(fadeMs) {
+    panelPane.paint(backdrop, rectOf(panelNode), {
       kind: 'frosted', light: false, maxLuma: 72, lift: 0.06, radius: 56 * unit,
       bezel: 46 * unit, bend: 120 * unit, line: 2 * unit, budget: 90000
     }, fadeMs);
   }
 
-  function buildSettings() {
-    ROWS.forEach(function (row) {
+  function buildPage(target) {
+    var track = el('div', 'track hidden');
+    target.track = track;
+    target.focusNode = track.appendChild(el('div', 'focus'));
+    target.items = [];
+    target.rows.forEach(function (row, index) {
       var node, i, dot;
       if (row.section) {
-        track.appendChild(el('h2', '', row.section));
+        track.appendChild(el('h2', index ? '' : 'first', row.section));
         return;
       }
       node = el('div', 'row' + (row.type === 'position' ? ' tall' : ''));
       row.node = node;
-      row.labelNode = node.appendChild(el('span', '', row.label));
+      row.labelNode = node.appendChild(el('span', 'label', row.label));
       row.valueNode = node.appendChild(el('div', 'value'));
       if (row.type === 'toggle') {
         row.switchNode = row.valueNode.appendChild(el('div', 'switch'));
-      } else if (row.type === 'choice') {
+      } else if (row.type === 'choice' || row.type === 'text') {
         row.valueNode.appendChild(el('i', 'arrow left'));
         if (row.swatch) { row.swatchNode = row.valueNode.appendChild(el('i', 'swatch')); }
-        row.textNode = row.valueNode.appendChild(el('span'));
+        row.textNode = row.valueNode.appendChild(el('span', row.type === 'text' ? 'name' : ''));
         row.valueNode.appendChild(el('i', 'arrow right'));
       } else if (row.type === 'position') {
         row.mapNode = row.valueNode.appendChild(el('div', 'map'));
@@ -754,9 +942,10 @@
         }
       }
       track.appendChild(node);
-      items.push(row);
+      target.items.push(row);
     });
-    track.appendChild(statusNode);
+    if (target.footer) { track.appendChild(target.footer); }
+    panelNode.querySelector('.list').appendChild(track);
   }
 
   function updateStatus() {
@@ -772,10 +961,21 @@
     if (row.type === 'toggle') { return 'Enter turns this on or off. Back closes.'; }
     if (row.type === 'position') { return 'Enter to move the clock with the arrows.'; }
     if (row.type === 'action') { return 'Enter resets. Back closes.'; }
+    if (row.type === 'command') { return 'Enter selects this. Back closes.'; }
+    if (typing) { return 'Type a name, then press Done or Enter.'; }
+    if (row.type === 'text') { return 'Enter to type. Left and Right suggest names.'; }
     return 'Left and Right change this. Back closes.';
   }
 
-  function renderSettings() {
+  /* Next to the page title: the running time, since the timer itself is hidden. */
+  function writePanelNote() {
+    $('panel-note').textContent = page === PAGES.pomodoro && timerOn() ?
+      (timer.paused ? 'Paused ' : '') + timerCount() : '';
+  }
+
+  function renderPanel() {
+    var track = page.track;
+    var focusNode = page.focusNode;
     var list = track.parentNode;
     var date = now();
     var row, scroll, max;
@@ -791,6 +991,10 @@
         option = item.options[optionIndex(item, value)];
         item.textNode.textContent = option[1] || DATE_FORMATS[option[0]](date);
         if (item.swatch) { item.swatchNode.style.backgroundColor = value; }
+      } else if (item.type === 'text') {
+        item.textNode.textContent = value;
+      } else if (item.type === 'command') {
+        if (item.title) { item.labelNode.textContent = item.title(); }
       } else if (item.type === 'position') {
         item.mapNode.className = 'map' + (placing ? ' active' : '');
         dots = item.mapNode.children;
@@ -800,6 +1004,8 @@
       }
     });
 
+    $('panel-title').textContent = page.title;
+    writePanelNote();
     row = items[focused];
     focusNode.style.height = row.node.offsetHeight + 'px';
     focusNode.style.transform = 'translate3d(0,' + row.node.offsetTop + 'px,0)';
@@ -811,23 +1017,94 @@
     $('help').textContent = helpText(row);
   }
 
-  function openSettings() {
+  function openPanel(target) {
     hideToast();
-    panelOpen = true;
+    if (page) { page.track.className = 'track hidden'; }
+    page = target;
+    page.track.className = 'track';
+    items = page.items;
     focused = 0;
     placing = false;
     resetArmed = false;
-    paintSettings(0);
-    renderSettings();
-    settingsNode.className = 'pane on';
+    paintPanel(0);
+    renderPanel();
+    panelNode.className = 'pane on';
     layoutClock();
   }
 
-  function closeSettings() {
-    panelOpen = false;
+  /* The page's rows stay in place, so they are still there while it fades out. */
+  function closePanel() {
+    page = null;
     placing = false;
-    settingsNode.className = 'pane';
+    panelNode.className = 'pane';
     layoutClock();
+  }
+
+  var POMODORO_KEYS = { focusName: 1, focusTime: 1, restName: 1, restTime: 1, rounds: 1, chime: 1 };
+
+  /* Names typed before come first, because typing with a remote is slow. */
+  function suggestions(row) {
+    var own = (load('names') || {})[row.key];
+    own = Array.isArray(own) ? own.map(cleanName).filter(Boolean) : [];
+    return own.concat(row.options.filter(function (name) { return own.indexOf(name) === -1; }));
+  }
+
+  function rememberName(row, name) {
+    var names = load('names') || {};
+    var own;
+    if (row.options.indexOf(name) !== -1) { return; }
+    own = suggestions(row).filter(function (n) {
+      return n !== name && row.options.indexOf(n) === -1;
+    });
+    names[row.key] = [name].concat(own).slice(0, 5);
+    save('names', names);
+  }
+
+  /* Focusing a text field opens the TV's own keyboard. */
+  function startTyping(row) {
+    var input = el('input');
+    var current = settings[row.key];
+    input.type = 'text';
+    input.maxLength = NAME_LENGTH;
+    /* A suggestion is replaced, a name of your own can be corrected. */
+    input.value = row.options.indexOf(current) === -1 ? current : '';
+    input.placeholder = current;
+    row.valueNode.style.display = 'none';
+    row.node.appendChild(input);
+    typing = { row: row, input: input };
+    input.addEventListener('blur', finishTyping);
+    input.focus();
+    renderPanel();
+  }
+
+  /* However the keyboard was closed, what was typed is kept. Empty changes nothing. */
+  function finishTyping() {
+    var row, name;
+    if (!typing) { return; }
+    row = typing.row;
+    name = cleanName(typing.input.value);
+    typing.input.removeEventListener('blur', finishTyping);
+    row.node.removeChild(typing.input);
+    row.valueNode.style.display = '';
+    typing = null;
+    typingEnded = Date.now();
+    if (name) {
+      settings[row.key] = name;
+      rememberName(row, name);
+    }
+    /* The keyboard may have resized the page while it was open. */
+    if (window.innerWidth !== stageW || window.innerHeight !== stageH) { onResize(); }
+    if (page) { applySetting(row.key); } else { save('settings', settings); }
+  }
+
+  function typingKey(e, code) {
+    if ([KEY.ENTER, KEY.BACK, KEY.ESC, KEY.IME_DONE, KEY.IME_CANCEL, KEY.UP, KEY.DOWN].indexOf(code) === -1) {
+      return;
+    }
+    e.preventDefault();
+    finishTyping();
+    if (code === KEY.UP) { moveFocus(-1); }
+    if (code === KEY.DOWN) { moveFocus(1); }
   }
 
   function applySetting(key) {
@@ -843,22 +1120,28 @@
       bag = [];
       past = [];
       if (!busy) { prepareNext(); }
+    } else if (key in POMODORO_KEYS) {
+      writeTimer();
     } else {
       clockText = '';
       writeClock();
       layoutClock();
     }
-    renderSettings();
+    renderPanel();
   }
 
   function changeValue(row, dir) {
-    var i;
+    var i, list;
     if (row.type === 'toggle') {
       settings[row.key] = !settings[row.key];
     } else if (row.type === 'choice') {
       i = optionIndex(row, settings[row.key]) + dir;
       if (row.stops && (i < 0 || i >= row.options.length)) { return; }
       settings[row.key] = row.options[(i + row.options.length) % row.options.length][0];
+    } else if (row.type === 'text') {
+      list = suggestions(row);
+      i = list.indexOf(settings[row.key]) + dir;
+      settings[row.key] = list[(i + list.length) % list.length];
     } else if (row.type === 'position') {
       settings.position = (settings.position + dir + 9) % 9;
     } else {
@@ -869,6 +1152,7 @@
 
   function resetSettings() {
     Object.keys(DEFAULTS).forEach(function (key) { settings[key] = DEFAULTS[key]; });
+    save('names', {});
     resetArmed = false;
     applySetting('interval');
     applySetting('shuffle');
@@ -881,7 +1165,7 @@
     while (i >= 0 && i < items.length && !isEnabled(items[i])) { i += dir; }
     if (i >= 0 && i < items.length) { focused = i; }
     resetArmed = false;
-    renderSettings();
+    renderPanel();
   }
 
   function placeClock(code) {
@@ -895,19 +1179,20 @@
     applySetting('position');
   }
 
-  function settingsKey(code) {
+  function panelKey(code) {
     var row = items[focused];
-    if (code === KEY.GREEN) {
-      closeSettings();
+    var target = code === KEY.GREEN ? PAGES.settings : (code === KEY.RED ? PAGES.pomodoro : null);
+    if (target) {
+      if (target === page) { closePanel(); } else { openPanel(target); }
     } else if (placing) {
       if (code === KEY.ENTER || code === KEY.BACK) {
         placing = false;
-        renderSettings();
+        renderPanel();
       } else {
         placeClock(code);
       }
     } else if (code === KEY.BACK) {
-      closeSettings();
+      closePanel();
     } else if (code === KEY.UP) {
       moveFocus(-1);
     } else if (code === KEY.DOWN) {
@@ -919,14 +1204,18 @@
     } else if (code === KEY.ENTER) {
       if (row.type === 'position') {
         placing = true;
-        renderSettings();
+        renderPanel();
+      } else if (row.type === 'text') {
+        startTyping(row);
+      } else if (row.type === 'command') {
+        row.run();
       } else if (row.type !== 'action') {
         changeValue(row, 1);
       } else if (resetArmed) {
         resetSettings();
       } else {
         resetArmed = true;
-        renderSettings();
+        renderPanel();
       }
     }
   }
@@ -955,7 +1244,9 @@
 
   function wallpaperKey(code) {
     if (code === KEY.GREEN) {
-      openSettings();
+      openPanel(PAGES.settings);
+    } else if (code === KEY.RED) {
+      openPanel(PAGES.pomodoro);
     } else if (code === KEY.LEFT) {
       goPrevious();
     } else if (code === KEY.RIGHT) {
@@ -974,19 +1265,25 @@
 
   function onKey(e) {
     var code = e.keyCode;
+    if (typing) { typingKey(e, code); return; }
     if (code === KEY.ESC) { code = KEY.BACK; }
+    if (code === KEY.R) { code = KEY.RED; }
     if (code === KEY.G) { code = KEY.GREEN; }
-    if ([KEY.LEFT, KEY.UP, KEY.RIGHT, KEY.DOWN, KEY.ENTER, KEY.BACK, KEY.GREEN].indexOf(code) === -1) {
+    if ([KEY.LEFT, KEY.UP, KEY.RIGHT, KEY.DOWN, KEY.ENTER, KEY.BACK, KEY.RED, KEY.GREEN].indexOf(code) === -1) {
       return;
     }
     e.preventDefault();
+    /* Closing the TV keyboard can send Enter or Back once more. */
+    if ((code === KEY.ENTER || code === KEY.BACK) && Date.now() - typingEnded < 400) { return; }
     if (musicBlocked) { startMusic(); }
-    if (panelOpen) { settingsKey(code); } else { wallpaperKey(code); }
+    if (page) { panelKey(code); } else { wallpaperKey(code); }
   }
 
   /* TizenBrew registers the keys in package.json; this covers other launchers. */
   function registerKeys() {
-    try { window.tizen.tvinputdevice.registerKey('ColorF1Green'); } catch (e) { /* not a TV */ }
+    ['ColorF0Red', 'ColorF1Green'].forEach(function (name) {
+      try { window.tizen.tvinputdevice.registerKey(name); } catch (e) { /* not a TV */ }
+    });
   }
 
   /* ------------------------------------------------------------------ *
@@ -1005,11 +1302,22 @@
     showHints();
   }
 
+  function onResize() {
+    /* The TV keyboard can shrink the page: wait until it has closed. */
+    if (typing) { return; }
+    measureStage();
+    backdrop = new Glass.Backdrop(shownImage, stageW, stageH);
+    layoutClock();
+    if (page) { paintPanel(0); renderPanel(); }
+  }
+
   function start() {
     var index;
     measureStage();
     backdrop = new Glass.Backdrop(null, stageW, stageH);
-    buildSettings();
+    buildPage(PAGES.settings);
+    buildPage(PAGES.pomodoro);
+    timer.restore(load('timer'), Date.now());
     registerKeys();
     keepAwake();
     /* webapis.js arrives asynchronously, so ask again once it has loaded. */
@@ -1030,12 +1338,7 @@
       stopMusic(0);
       releaseAwake();
     });
-    window.addEventListener('resize', function () {
-      measureStage();
-      backdrop = new Glass.Backdrop(shownImage, stageW, stageH);
-      layoutClock();
-      if (panelOpen) { paintSettings(0); renderSettings(); }
-    });
+    window.addEventListener('resize', onResize);
 
     if (document.fonts && document.fonts.load) {
       document.fonts.load('500 100px Figtree').then(onFonts, onFonts);

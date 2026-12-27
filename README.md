@@ -1,6 +1,6 @@
 # Ambient Clock
 
-A fullscreen wallpaper slideshow with a liquid glass clock and quiet bossa nova for Samsung TVs. It runs as an app module inside [TizenBrew](https://github.com/reisxd/TizenBrew), and starts on a different picture every time you open it.
+A fullscreen wallpaper slideshow with a liquid glass clock, quiet bossa nova and a Pomodoro timer for Samsung TVs. It runs as an app module inside [TizenBrew](https://github.com/reisxd/TizenBrew), and starts on a different picture every time you open it.
 
 ## Install on the TV
 
@@ -13,15 +13,25 @@ The TV needs an internet connection: TizenBrew streams the app and its pictures 
 
 ## Remote control
 
-| Key | On the wallpaper | In Settings |
+| Key | On the wallpaper | In Settings or Pomodoro |
 | --- | --- | --- |
-| Green | Open Settings | Close Settings |
+| Red | Open the Pomodoro timer | Open or close the Pomodoro timer |
+| Green | Open Settings | Open or close Settings |
 | Left / Right | Previous / next picture | Change the value |
 | Up / Down | Show the key hints | Move between settings |
 | Enter | Show the key hints | Switch on or off, or move the clock on the 3 x 3 map |
-| Back | Press twice to exit | Close Settings |
+| Back | Press twice to exit | Close the panel |
 
 Changes apply immediately and are kept on the TV.
+
+## Pomodoro timer
+
+Press **Red**, set what you want to do and for how long, do the same for the break, then choose **Start**. The time left appears on the wallpaper next to the clock.
+
+- **Names:** press Enter on a name to type your own with the TV keyboard, or use Left and Right to pick a suggestion. Your last five names are remembered.
+- **Rounds:** one round is a focus period and a break. The next one starts by itself, with a short chime you can turn off.
+- **While it runs:** press Red to pause, skip or stop. A changed time applies from the next period.
+- If you leave the app, the timer keeps counting and is still there when you return, unless the current period ended in the meantime.
 
 ## Add your own pictures
 
@@ -60,7 +70,7 @@ To use your own, put `.mp3` files in `app/music/` and push, as with pictures. Th
 npm start
 ```
 
-Open http://127.0.0.1:8080/app/index.html. Use the arrow keys and Enter; `G` stands in for Green and `Esc` for Back.
+Open http://127.0.0.1:8080/app/index.html. Use the arrow keys and Enter; `R` stands in for Red, `G` for Green and `Esc` for Back.
 
 ## For developers
 

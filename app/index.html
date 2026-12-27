@@ -19,12 +19,20 @@
     </div>
   </div>
 
+  <div id="timer" class="pane">
+    <div class="timer-body">
+      <div class="timer-top"><span id="timer-name"></span><span id="timer-round"></span></div>
+      <div id="count"></div>
+      <div class="bar"><div id="bar-fill"></div></div>
+    </div>
+  </div>
+
   <div id="toast" class="pane"><div class="toast-body"></div></div>
 
   <div id="settings" class="pane">
     <div class="settings-body">
-      <h1>Settings</h1>
-      <div class="list"><div class="track"><div id="focus"></div></div></div>
+      <h1><span id="panel-title"></span><span id="panel-note"></span></h1>
+      <div class="list"></div>
       <div id="help"></div>
     </div>
   </div>
@@ -32,6 +40,7 @@
   <script src="images.js"></script>
   <script src="music.js"></script>
   <script src="glass.js"></script>
+  <script src="pomodoro.js"></script>
   <script src="main.js"></script>
   <!-- Samsung product API (screensaver control). Served by the TV itself; last and
        async so the app starts normally where it does not exist. -->

@@ -5,6 +5,10 @@
 @font-face { font-family: Figtree; font-weight: 500; src: url(fonts/figtree-latin-500-normal.woff2) format('woff2'); }
 @font-face { font-family: Figtree; font-weight: 600; src: url(fonts/figtree-latin-600-normal.woff2) format('woff2'); }
 
+/* Letters such as č ć đ š ž, for names typed in the Pomodoro timer. */
+@font-face { font-family: Figtree; font-weight: 500; src: url(fonts/figtree-latin-ext-500-normal.woff2) format('woff2'); unicode-range: U+0100-02BA, U+1E00-1E9F, U+20A0-20C0; }
+@font-face { font-family: Figtree; font-weight: 600; src: url(fonts/figtree-latin-ext-600-normal.woff2) format('woff2'); unicode-range: U+0100-02BA, U+1E00-1E9F, U+20A0-20C0; }
+
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 html { font-size: 10px; }
@@ -83,6 +87,29 @@ body {
 #clock.shadow .clock-body { text-shadow: 0 0.02em 0.12em rgba(0, 0, 0, 0.45), 0 0.01em 0.02em rgba(0, 0, 0, 0.3); }
 #clock.shadow.ink .clock-body { text-shadow: 0 0.01em 0.1em rgba(255, 255, 255, 0.6); }
 
+/* ---------- Pomodoro timer ---------- */
+
+#timer {
+  width: 44rem;
+  opacity: 0;
+  visibility: hidden;
+  border-radius: 4.4rem;
+  box-shadow: 0 1.6rem 5rem rgba(0, 0, 0, 0.26);
+  transition: opacity 350ms ease-out, visibility 0s 350ms;
+}
+#timer.on { opacity: 1; visibility: visible; transition: opacity 350ms ease-out; }
+.timer-body { padding: 2.4rem 3.2rem 2.8rem; text-shadow: 0 0.1rem 0.8rem rgba(0, 0, 0, 0.35); }
+.timer-top { display: -webkit-flex; display: flex; -webkit-justify-content: space-between; justify-content: space-between; line-height: 3.2rem; white-space: nowrap; }
+#timer-name { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+#timer-round { -webkit-flex-shrink: 0; flex-shrink: 0; margin-left: 2rem; font-weight: 500; opacity: 0.85; }
+#count { margin: 0.6rem 0 1.4rem -0.3rem; font-size: 7.6rem; line-height: 7.6rem; font-weight: 500; white-space: nowrap; }
+#count b { display: inline-block; text-align: center; font-weight: inherit; }
+#count i { display: inline-block; width: 0.3em; text-align: center; font-style: normal; position: relative; top: -0.07em; }
+.paused #count, .paused .bar { opacity: 0.55; }
+.bar { height: 1rem; border-radius: 0.5rem; background: rgba(255, 255, 255, 0.28); overflow: hidden; }
+#bar-fill { height: 100%; border-radius: 0.5rem; background: #ff6f61; }
+.rest #bar-fill { background: #35c759; }
+
 /* ---------- toast ---------- */
 
 #toast {
@@ -105,6 +132,7 @@ body {
   background: #35c759;
   vertical-align: -0.1rem;
 }
+.dot.red { background: #ff4b3e; }
 
 /* ---------- settings ---------- */
 
@@ -131,7 +159,9 @@ body {
   top: 0; right: 0; bottom: 0; left: 0;
   padding: 4.4rem 2.6rem 0;
 }
-#settings h1 { padding: 0 2.6rem; font-size: 4.4rem; line-height: 5rem; font-weight: 600; }
+#settings h1 { padding: 0 2.6rem; font-size: 4.4rem; line-height: 5rem; font-weight: 600;
+  display: -webkit-flex; display: flex; -webkit-justify-content: space-between; justify-content: space-between; }
+#panel-note { font-size: 2.6rem; font-weight: 500; color: rgba(255, 255, 255, 0.88); }
 
 .list {
   position: absolute; top: 10rem; right: 2.6rem; bottom: 8.4rem; left: 2.6rem;
@@ -145,9 +175,11 @@ body {
   font-size: 2.2rem; line-height: 3rem; font-weight: 500;
   color: rgba(255, 255, 255, 0.72);
 }
-.track h2:first-of-type { padding-top: 0.4rem; }
+.track h2.first { padding-top: 0.4rem; }
 
-#focus {
+.track.hidden { display: none; }
+
+.focus {
   position: absolute;
   top: 0; left: 0; right: 0;
   height: 6.2rem;
@@ -170,6 +202,22 @@ body {
 .row.off { opacity: 0.38; }
 .row .value { display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; color: rgba(255, 255, 255, 0.88); }
 .row.focused .value { color: #fff; }
+
+/* Names: suggestions with Left and Right, or typed with the TV keyboard. */
+.row .label { -webkit-flex-shrink: 0; flex-shrink: 0; }
+.name { max-width: 34rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row input {
+  width: 38rem;
+  padding: 0.6rem 1.8rem;
+  border: 0.2rem solid #fff;
+  border-radius: 2.4rem;
+  outline: none;
+  background: rgba(0, 0, 0, 0.3);
+  color: #fff;
+  font: inherit;
+  -webkit-user-select: text;
+  user-select: text;
+}
 
 /* Arrowheads drawn with borders; the bundled font has no such glyphs. */
 .arrow {
