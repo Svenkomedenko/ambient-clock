@@ -479,15 +479,28 @@
     }
   }
 
+  /* The picture inside the phone page, for the icon on the home screen. */
+  function sendIcon(res) {
+    var found = /data:image\/jpeg;base64,([A-Za-z0-9+\/=]+)/.exec(phonePage || '');
+    if (!found) { send(res, 404, 'text/plain', 'Not found'); return; }
+    /* Node.js 4.4 has no Buffer.from for this, newer versions warn about new Buffer. */
+    send(res, 200, 'image/jpeg', Buffer.from && Buffer.from !== Uint8Array.from ?
+      Buffer.from(found[1], 'base64') : new Buffer(found[1], 'base64'));
+  }
+
   function phoneRequest(req, res, parts, query) {
     var open = Date.now() - lastSeen < OPEN_MS;
     if (!parts[2]) {
-      if (phonePage && open) {
+      /* The page itself waits until the app is open. */
+      if (phonePage) {
         send(res, 200, 'text/html; charset=utf-8', phonePage);
       } else {
-        send(res, 503, 'text/html; charset=utf-8', '<meta name=viewport content="width=device-width">' +
-          '<body style="font:18px sans-serif;margin:2em">Open Ambient Clock on the TV, then reload this page.');
+        send(res, 503, 'text/html; charset=utf-8', '<title>Ambient Clock</title>' +
+          '<meta name=viewport content="width=device-width"><meta http-equiv=refresh content=3>' +
+          '<body style="font:18px sans-serif;margin:2em">Open Ambient Clock on the TV. This page continues by itself.');
       }
+    } else if (parts[2] === 'icon.jpg') {
+      sendIcon(res);
     } else if (!open) {
       req.resume();
       json(res, { error: 'Open Ambient Clock on the TV first.', closed: true });

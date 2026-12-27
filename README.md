@@ -42,9 +42,11 @@ Press **Yellow** and scan the code with a phone on the same Wi-Fi. The page that
 - **add from a website:** the address of a song, a radio stream or a picture, or of a page that links to them. You can also type an address on the TV. YouTube, Spotify and similar services do not allow this.
 - **remove** what you added.
 
+To open the page without the code next time, keep it as an icon on the phone. On an iPhone tap **Share**, then **Add to Home Screen**. On Android open the browser menu, then **Add to Home screen**. Then open the app on the TV and tap the icon. If the icon stops working, your router has given the TV a new address: scan the code again and replace the icon. Reserving the TV's address in the router prevents that.
+
 Once you have added something, the app uses only your own music or pictures. Under **Use** you can mix them with the built-in ones or go back to those. On the wallpaper, **Up** and **Down** change the song.
 
-Everything stays on the TV, and nothing goes through a server on the internet. The limits are 60 MB per song, 15 MB per picture and 400 MB in all. The page only works while the app is open on the TV. Its address holds a random code, but the connection is not encrypted, so use it on a network you trust.
+Everything stays on the TV, and nothing goes through a server on the internet. The limits are 60 MB per song, 15 MB per picture and 400 MB in all. The page only works while the app is open on the TV; until then it waits. Its address holds a random code, but the connection is not encrypted, so use it on a network you trust.
 
 If the panel says that this part has not started, turn the TV off and on again: TizenBrew starts it together with the app.
 

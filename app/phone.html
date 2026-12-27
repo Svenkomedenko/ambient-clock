@@ -4,7 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ambient Clock</title>
-<!-- Shown on the phone. service.js serves it from the TV, so it must stay one file. -->
+<meta name="theme-color" content="#14182c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ambient Clock">
+<!-- Shown on the phone. service.js serves it from the TV, so it must stay one file.
+     It also serves this picture as icon.jpg, for the icon on the home screen. -->
+<link rel="icon" sizes="192x192" href="data:image/jpeg;base64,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">
 <style>
 * { box-sizing: border-box; margin: 0; }
 body {
@@ -55,6 +61,9 @@ section {
   font: inherit;
 }
 #address::placeholder { color: rgba(255, 255, 255, .7); }
+#wait { display: none; margin-top: 18px; }
+body.waiting #wait { display: block; }
+body.waiting .ready, body.saved #save { display: none; }
 #work { position: -webkit-sticky; position: sticky; top: 10px; z-index: 2; display: none; background: #2b3358; }
 #work.on { display: block; }
 #text { overflow-wrap: anywhere; color: #fff; }
@@ -71,31 +80,39 @@ li button { flex: none; width: auto; min-height: 44px; margin-left: 10px; paddin
 <body>
 <main>
   <h1>Ambient Clock</h1>
-  <p class="intro">Add music and pictures to your TV. Keep the app open on the TV.</p>
+  <p class="intro ready">Add music and pictures to your TV. Keep the app open on the TV.</p>
+
+  <section id="wait" role="status"><h2>Open Ambient Clock on the TV</h2><p id="reason"></p></section>
 
   <section id="work" role="status"><p id="text"></p><div class="bar"><div id="fill"></div></div></section>
 
-  <section>
+  <section class="ready">
     <h2>Pictures</h2>
     <label class="button">Choose pictures<input id="pictures" type="file" accept="image/*" multiple></label>
     <p class="hint">Landscape pictures fill the screen best. Others are cropped.</p>
     <ul id="picture-list"></ul>
   </section>
 
-  <section>
+  <section class="ready">
     <h2>Music</h2>
     <label class="button">Choose music<input id="songs" type="file" accept="audio/*,.mp3,.m4a,.aac,.ogg,.wav,.flac" multiple></label>
     <p class="hint">MP3 and M4A files work best.</p>
     <ul id="song-list"></ul>
   </section>
 
-  <section>
+  <section class="ready">
     <h2>From a website</h2>
     <form id="form">
       <input id="address" type="url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="https://" aria-label="Web address">
       <button>Add</button>
     </form>
     <p class="hint">The address of an MP3, a radio stream or a picture, or of a page that links to them. YouTube and Spotify do not allow this.</p>
+  </section>
+
+  <section id="save" class="ready">
+    <h2>Keep this page as an icon</h2>
+    <p id="how"></p>
+    <p class="hint">Next time, open the app on the TV and tap the icon. No code needed.</p>
   </section>
 </main>
 
@@ -107,6 +124,7 @@ li button { flex: none; width: auto; min-height: 44px; margin-left: 10px; paddin
   var busy = false;
   var done = 0;
   var failed = [];
+  var retry = 0;
   var limits = { song: 60 * 1024 * 1024, picture: 15 * 1024 * 1024 };
 
   function $(id) { return document.getElementById(id); }
@@ -122,13 +140,16 @@ li button { flex: none; width: auto; min-height: 44px; margin-left: 10px; paddin
   function request(method, path, body, progress, finish) {
     var xhr = new XMLHttpRequest();
     xhr.open(method, base + path);
+    if (path === 'list') { xhr.timeout = 6000; }
     if (progress) { xhr.upload.onprogress = function (e) { if (e.lengthComputable) { progress(e.loaded / e.total); } }; }
     xhr.onload = function () {
       var result;
       try { result = JSON.parse(xhr.responseText); } catch (e) { result = { error: 'The TV did not answer properly.' }; }
       finish(result);
     };
-    xhr.onerror = function () { finish({ error: 'The TV did not answer. Check that the phone is on the same Wi-Fi.' }); };
+    xhr.onerror = xhr.ontimeout = function () {
+      finish({ error: 'The TV did not answer. Check that the phone is on the same Wi-Fi.', lost: true });
+    };
     xhr.send(body);
   }
 
@@ -160,9 +181,19 @@ li button { flex: none; width: auto; min-height: 44px; margin-left: 10px; paddin
     });
   }
 
+  /* Opened from the icon, the page may be here before the app is on the TV. */
   function refresh() {
+    clearTimeout(retry);
     request('GET', 'list', null, null, function (r) {
-      if (r.error) { show(r.error, true); return; }
+      document.body.classList.toggle('waiting', Boolean(r.error));
+      if (r.error) {
+        $('reason').textContent = r.lost ?
+          'The TV does not answer yet. Check that it is on and that the phone is on the same Wi-Fi. If this stays, press Yellow in the app and scan the code again: the TV may have a new address.' :
+          'This page continues by itself.';
+        clearTimeout(retry);
+        if (!document.hidden) { retry = setTimeout(refresh, 3000); }
+        return;
+      }
       limits = r.max;
       fill($('picture-list'), r.pictures, true);
       fill($('song-list'), r.songs, false);
@@ -245,6 +276,19 @@ li button { flex: none; width: auto; min-height: 44px; margin-left: 10px; paddin
   };
   /* The address field may hold text the browser calls invalid, such as one without https:// */
   $('form').noValidate = true;
+
+  /* The address may lack the slash at the end, so a plain relative link would miss. */
+  (function () {
+    var icon = document.createElement('link');
+    var apple = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    icon.rel = 'apple-touch-icon';
+    icon.href = base + 'icon.jpg';
+    document.head.appendChild(icon);
+    $('how').textContent = apple ? 'Tap Share, then Add to Home Screen.' :
+      (/Android/.test(navigator.userAgent) ? 'Open the browser menu, then tap Add to Home screen.' : 'Save it as a bookmark in your browser.');
+    if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) { document.body.classList.add('saved'); }
+  }());
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && !busy) { refresh(); } });
   refresh();
 }());
 </script>
