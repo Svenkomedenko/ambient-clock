@@ -145,6 +145,11 @@
   function chime(next) {
     var notes = { focus: [523.25, 659.25, 783.99], rest: [783.99, 659.25, 523.25],
       idle: [523.25, 659.25, 783.99, 1046.5] }[next];
+    /* A context that never got its key press would play old notes later: replace it. */
+    if (context && context.state === 'suspended') {
+      context.close();
+      context = null;
+    }
     prepareChime();
     if (!context) { return; }
     notes.forEach(function (frequency, i) {

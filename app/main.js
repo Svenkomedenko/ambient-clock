@@ -342,10 +342,11 @@
   }
 
   function tick() {
+    /* First, so that an error below can never stop the clock. */
+    setTimeout(tick, 1000 - (Date.now() % 1000) + 15);
     if (settings.clock) { writeClock(); }
     timer.update(Date.now());
     writeTimer();
-    setTimeout(tick, 1000 - (Date.now() % 1000) + 15);
   }
 
   function clockGlass() {
@@ -421,6 +422,7 @@
   var shownImage = null;
   var busy = false;
   var slideTimer = 0;
+  var recoverTimer = 0;    /* separate: changing the interval must not cancel it */
   var bad = {};            /* images that failed to load */
   var bag = [];            /* shuffled images still to come */
   var past = [];           /* shown before, for Left in shuffle mode */
@@ -514,6 +516,7 @@
 
   function schedule() {
     clearTimeout(slideTimer);
+    if (current === -1) { return; }
     if (settings.interval && images.length > 1) {
       slideTimer = setTimeout(function () {
         /* Wait for a slow download instead of cutting to an empty screen. */
@@ -532,6 +535,7 @@
   function display(slide) {
     var old = shownImage;
     var img = slide.image;
+    clearTimeout(recoverTimer);
     current = slide.index;
     remember(current);
     shownImage = img;
@@ -569,7 +573,8 @@
       return;
     }
     clearTimeout(slideTimer);
-    slideTimer = setTimeout(function () {
+    clearTimeout(recoverTimer);
+    recoverTimer = setTimeout(function () {
       bad = {};
       if (current === -1) { showIndex(firstIndex()); } else { prepareNext(); schedule(); }
     }, RETRY_MS);
@@ -612,6 +617,7 @@
   var audio = null;
   var song = -1;
   var songTimer = 0;
+  var songWaiting = false;  /* the next try is already planned */
   var fadeTimer = 0;
   var songErrors = 0;       /* in a row */
   var musicBlocked = false; /* the browser wants a key press first */
@@ -656,6 +662,7 @@
 
   function playSong(index) {
     clearTimeout(songTimer);
+    songWaiting = false;
     song = index % songs.length;
     audio.src = fileUrl('music', songs[song]);
     if (musicWanted()) { playAudio(); }
@@ -665,6 +672,7 @@
     songErrors++;
     updateStatus();
     clearTimeout(songTimer);
+    songWaiting = true;
     /* Skip a broken song at once, but wait when none of them load. */
     songTimer = setTimeout(function () { playSong(song + 1); },
       songErrors < songs.length ? 1000 : RETRY_MS);
@@ -683,6 +691,7 @@
       });
       playSong(Math.floor(Math.random() * songs.length));
     } else if (audio.paused && !audio.error) {
+      audio.volume = 0;
       playAudio();
     }
     fadeTo(targetVolume(), MUSIC_FADE_MS);
@@ -701,7 +710,7 @@
 
   /* A dropped connection can leave a song waiting forever: move on. */
   function watchMusic() {
-    if (!audio || !musicWanted() || audio.paused || audio.error ||
+    if (!audio || songWaiting || !musicWanted() || audio.paused || audio.error ||
         audio.currentTime !== progress.at) {
       progress = { at: audio ? audio.currentTime : 0, since: Date.now() };
     } else if (Date.now() - progress.since > MUSIC_STALL_MS) {
@@ -846,8 +855,6 @@
   /* parts: strings or [key name, meaning] pairs */
   function toast(parts, ms) {
     var body = toastNode.querySelector('.toast-body');
-    var top = settings.clock && settings.position > 5;
-    var y;
     empty(body);
     parts.forEach(function (part) {
       var span = el('span', '', typeof part === 'string' ? part : '');
@@ -859,6 +866,16 @@
       }
       body.appendChild(span);
     });
+    toastOn = true;
+    placeToast();
+    toastNode.className = 'pane on';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, ms);
+  }
+
+  function placeToast() {
+    var top = settings.clock && settings.position > 5;
+    var y;
     toastNode.style.left = Math.round((stageW - toastNode.offsetWidth) / 2) + 'px';
     y = top ? 60 * unit : stageH - 60 * unit - toastNode.offsetHeight;
     /* The timer may be in the way on the same edge: sit one step further in. */
@@ -869,10 +886,6 @@
     }
     toastNode.style.top = Math.round(y) + 'px';
     paintToast(0);
-    toastOn = true;
-    toastNode.className = 'pane on';
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(hideToast, ms);
   }
 
   function hideToast() {
@@ -1019,8 +1032,10 @@
 
   function openPanel(target) {
     hideToast();
-    if (page) { page.track.className = 'track hidden'; }
+    lastBack = 0;
     page = target;
+    PAGES.settings.track.className = 'track hidden';
+    PAGES.pomodoro.track.className = 'track hidden';
     page.track.className = 'track';
     items = page.items;
     focused = 0;
@@ -1088,13 +1103,16 @@
     row.valueNode.style.display = '';
     typing = null;
     typingEnded = Date.now();
+    /* Browsers scroll a text field into view, even here: undo that. */
+    page.track.parentNode.scrollTop = 0;
+    window.scrollTo(0, 0);
     if (name) {
       settings[row.key] = name;
       rememberName(row, name);
     }
     /* The keyboard may have resized the page while it was open. */
     if (window.innerWidth !== stageW || window.innerHeight !== stageH) { onResize(); }
-    if (page) { applySetting(row.key); } else { save('settings', settings); }
+    applySetting(row.key);
   }
 
   function typingKey(e, code) {
@@ -1115,7 +1133,7 @@
     } else if (key === 'volume') {
       if (audio && musicWanted()) { fadeTo(targetVolume(), 200); }
     } else if (key === 'interval') {
-      if (!busy) { schedule(); }
+      schedule();
     } else if (key === 'shuffle') {
       bag = [];
       past = [];
@@ -1265,6 +1283,14 @@
 
   function onKey(e) {
     var code = e.keyCode;
+    var arrow = code >= KEY.LEFT && code <= KEY.DOWN;
+    if (e.ctrlKey || e.metaKey || e.altKey) { return; }
+    /* Holding a key repeats it: useful for arrows, but Enter would confirm a
+       reset by itself and Back would leave the app. */
+    if (e.repeat && !arrow && (!typing || code === KEY.ENTER || code === KEY.BACK)) {
+      e.preventDefault();
+      return;
+    }
     if (typing) { typingKey(e, code); return; }
     if (code === KEY.ESC) { code = KEY.BACK; }
     if (code === KEY.R) { code = KEY.RED; }
@@ -1292,14 +1318,15 @@
 
   var fontsReady = false;
 
+  /* Runs when the font has loaded, or after a short wait without it and again later. */
   function onFonts() {
-    if (fontsReady) { return; }
+    var first = !fontsReady;
     fontsReady = true;
     setDigitWidth();
     clockText = '';
     if (settings.clock) { writeClock(); }
     layoutClock();
-    showHints();
+    if (first) { showHints(); } else if (toastOn) { placeToast(); }
   }
 
   function onResize() {
@@ -1307,7 +1334,9 @@
     if (typing) { return; }
     measureStage();
     backdrop = new Glass.Backdrop(shownImage, stageW, stageH);
+    if (prepared) { prepared.backdrop = new Glass.Backdrop(prepared.image, stageW, stageH); }
     layoutClock();
+    if (toastOn) { placeToast(); }
     if (page) { paintPanel(0); renderPanel(); }
   }
 
@@ -1341,10 +1370,10 @@
     window.addEventListener('resize', onResize);
 
     if (document.fonts && document.fonts.load) {
-      document.fonts.load('500 100px Figtree').then(onFonts, onFonts);
-      document.fonts.load('600 100px Figtree');
+      Promise.all([document.fonts.load('500 100px Figtree'), document.fonts.load('600 100px Figtree')])
+        .then(onFonts, onFonts);
     }
-    setTimeout(onFonts, 2500);
+    setTimeout(function () { if (!fontsReady) { onFonts(); } }, 2500);
     tick();
     setInterval(shiftClock, SHIFT_MS);
     startMusic();
